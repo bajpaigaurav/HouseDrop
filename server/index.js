@@ -33,7 +33,7 @@ try {
   process.exit(1);
 }
 
-const localUrl = `http://localhost:${started.port}`;
+const localUrl = `http://127.0.0.1:${started.port}`;
 const pin = houseDrop.store.pinValue;
 console.log('');
 console.log(`HouseDrop ${VERSION} is on the house Wi-Fi.`);

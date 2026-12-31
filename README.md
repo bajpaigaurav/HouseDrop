@@ -13,7 +13,7 @@ npm install
 npm start
 ```
 
-`npm start` builds the browser app and starts the server. Open the local URL it prints on the host machine (`http://localhost:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN.
+`npm start` builds the browser app and starts the server. Open the local URL it prints on the host machine (`http://127.0.0.1:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN.
 
 The server prints the local URL, network URLs, PIN, data folder and limits on start. Stop it with `Ctrl+C`.
 
@@ -54,6 +54,7 @@ Copy `.env.example` to `.env` if you want to change defaults. The server reads `
 | `MAX_STORAGE_MB` | `10240` | Maximum total bytes of files plus in-flight reservations. |
 | `HOUSEDROP_PIN` | generated | Optional fixed join PIN, 4 to 12 digits. |
 | `SESSION_SECRET` | generated | Optional 32+ character session-signing secret. |
+| `MAX_SSE_CLIENTS` | `64` | Maximum number of simultaneous live-screen SSE connections. |
 
 Commands accept the same environment variables inline, for example:
 

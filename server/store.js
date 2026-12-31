@@ -110,8 +110,11 @@ export class RoomStore {
       }
     }
     const used = files.reduce((sum, file) => sum + file.size, 0);
-    const effectiveLimit = Math.max(this.maxStorageBytes, used);
+    const effectiveLimit = this.maxStorageBytes;
     this.room = { ...createRoom(effectiveLimit), files };
+    if (used > effectiveLimit) {
+      console.warn('[housedrop] Existing files exceed MAX_STORAGE_MB; new uploads are blocked until space is freed.');
+    }
     await this.persist();
   }
 

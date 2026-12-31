@@ -31,7 +31,8 @@ export function readConfig(overrides = {}) {
   if (sessionSecret !== null && (typeof sessionSecret !== 'string' || sessionSecret.length < 32)) {
     throw new Error('SESSION_SECRET must be at least 32 characters.');
   }
-  const sessionTtlMs = overrides.sessionTtlMs ?? 7 * 24 * 60 * 60 * 1000;
+  const sessionTtlMs = overrides.sessionTtlMs ?? 24 * 60 * 60 * 1000;
+  const maxSseClients = overrides.maxSseClients ?? positiveInt(env.MAX_SSE_CLIENTS ?? 64, 'MAX_SSE_CLIENTS');
   const previewTextBytes = overrides.previewTextBytes ?? 128 * 1024;
   const requestTimeoutMs = overrides.requestTimeoutMs ?? 30 * 60 * 1000;
   return {
@@ -44,6 +45,7 @@ export function readConfig(overrides = {}) {
     pin,
     sessionSecret,
     sessionTtlMs,
+    maxSseClients,
     previewTextBytes,
     requestTimeoutMs,
     loginLimit: overrides.loginLimit ?? 10,

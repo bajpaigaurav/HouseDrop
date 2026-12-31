@@ -258,7 +258,7 @@ export async function createHouseDropServer(overrides = {}) {
       if (isHost) {
         const port = getPort();
         const lanUrls = getLanUrls(port);
-        const base = lanUrls[0] || `http://localhost:${port}`;
+        const base = lanUrls[0] || `http://127.0.0.1:${port}`;
         const pin = store.pinValue;
         const joinUrl = `${base}/#pin=${encodeURIComponent(pin)}`;
         const qrDataUrl = await QRCode.toDataURL(joinUrl, {
@@ -476,6 +476,9 @@ export async function createHouseDropServer(overrides = {}) {
   });
 
   app.get('/api/events', requireAuth, (req, res) => {
+    if (sseClients.size >= config.maxSseClients) {
+      return sendError(res, 503, 'TOO_MANY_LIVE_SCREENS', 'Too many live screens are connected. Close one and try again.');
+    }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

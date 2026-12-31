@@ -207,6 +207,7 @@ test('a guest on the LAN must join with the PIN and receives a scoped session', 
     assert.match(setCookie, /^hd_session=/);
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /SameSite=Lax/);
+    assert.match(setCookie, /Max-Age=86400/);
     const cookie = getCookie(login);
 
     const authedRoom = await (await fetch(`${lanBase}/api/room`, { headers: { Cookie: cookie } })).json();
@@ -456,6 +457,57 @@ test('PNG, TXT, binary and zero-byte files and the PIN survive a restart', async
     assert.equal(sha256(binBytes), sha256(originalBin));
     const room = await (await fetch(`${base}/api/room`)).json();
     assert.equal(room.pin, pin);
+  } finally {
+    if (hd) await hd.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('SSE refuses extra live screens past the configured cap', async () => {
+  await withServer({ maxSseClients: 1 }, async ({ base }) => {
+    const stream = await openSse(`${base}/api/events`);
+    try {
+      await stream.waitFor((event) => event.type === 'hello');
+      const blocked = await fetch(`${base}/api/events`);
+      assert.equal(blocked.status, 503);
+      assert.equal((await blocked.json()).error, 'TOO_MANY_LIVE_SCREENS');
+    } finally {
+      stream.close();
+    }
+  });
+});
+
+test('a lowered storage cap is enforced after restart without losing existing files', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'housedrop-cap-'));
+  const options = {
+    dataDir,
+    distDir: path.join(dataDir, 'dist'),
+    port: 0,
+    host: '0.0.0.0',
+    sessionSecret: SECRET,
+    maxFileBytes: 8,
+    maxStorageBytes: 8,
+  };
+  let hd = null;
+  try {
+    hd = await createHouseDropServer(options);
+    let started = await hd.start();
+    let base = `http://127.0.0.1:${started.port}`;
+    const first = await upload(base, 'keep.txt', 'keep');
+    assert.equal(first.response.status, 201);
+    await hd.close();
+
+    hd = await createHouseDropServer({ ...options, maxStorageBytes: 2 });
+    started = await hd.start();
+    base = `http://127.0.0.1:${started.port}`;
+    assert.equal(hd.store.storage().limitBytes, 2);
+    assert.equal(hd.store.storage().usedBytes, 4);
+    const listed = await (await fetch(`${base}/api/files`)).json();
+    assert.equal(listed.files.length, 1);
+    assert.equal(await (await fetch(`${base}${listed.files[0].downloadUrl}`)).text(), 'keep');
+    const blocked = await upload(base, 'more.txt', 'x');
+    assert.equal(blocked.response.status, 413);
+    assert.equal(blocked.data.error, 'STORAGE_FULL');
   } finally {
     if (hd) await hd.close();
     await fs.rm(dataDir, { recursive: true, force: true });

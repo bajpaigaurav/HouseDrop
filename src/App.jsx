@@ -355,7 +355,6 @@ export default function App() {
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [freshId, setFreshId] = useState(null);
-  const localUploadIds = useRef(new Set());
   const localDeleteIds = useRef(new Set());
   const toastTimers = useRef(new Map());
   const freshTimer = useRef(null);
@@ -550,8 +549,6 @@ export default function App() {
       try {
         const result = await uploadOne(file, uploadId);
         if (result.file) {
-          localUploadIds.current.add(result.file.id);
-          window.setTimeout(() => localUploadIds.current.delete(result.file.id), 6000);
           setFiles((current) => [result.file, ...current.filter((item) => item.id !== result.file.id)]);
           setRoom((current) => current ? { ...current, storage: result.storage || current.storage } : current);
           markFresh(result.file.id);
