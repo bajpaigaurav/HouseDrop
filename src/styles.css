@@ -555,6 +555,26 @@ svg {
   min-width: 0;
 }
 
+.full-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--sun);
+  color: var(--on-sun);
+  animation: empty-in 280ms var(--ease-snap) backwards;
+}
+
+.full-banner > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.full-banner strong {
+  font-weight: 900;
+}
+
 .drop-zone {
   display: flex;
   flex-direction: column;

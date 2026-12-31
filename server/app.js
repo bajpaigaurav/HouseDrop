@@ -99,6 +99,7 @@ export async function createHouseDropServer(overrides = {}) {
   let actualPort = config.port;
   const sseClients = new Set();
   const loginAttempts = new Map();
+  const uploadAttempts = new Map();
   const startedAt = Date.now();
 
   const getPort = () => server?.address()?.port ?? actualPort;
@@ -186,6 +187,25 @@ export async function createHouseDropServer(overrides = {}) {
     return current.count < config.loginLimit;
   }
 
+  function checkUploadLimit(ip) {
+    const now = Date.now();
+    const current = uploadAttempts.get(ip);
+    if (!current || now > current.resetAt) {
+      uploadAttempts.set(ip, { count: 1, resetAt: now + config.uploadWindowMs });
+      return { allowed: true, retryAfter: 0 };
+    }
+    current.count += 1;
+    if (uploadAttempts.size > 2000) {
+      for (const [key, value] of uploadAttempts) {
+        if (now > value.resetAt) uploadAttempts.delete(key);
+      }
+    }
+    return {
+      allowed: current.count <= config.uploadLimit,
+      retryAfter: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+    };
+  }
+
   function recordFailedLogin(ip) {
     const now = Date.now();
     const current = loginAttempts.get(ip);
@@ -224,9 +244,10 @@ export async function createHouseDropServer(overrides = {}) {
       }
       loginAttempts.delete(ip);
       const token = createSession(store.secret, config.sessionTtlMs);
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
       res.setHeader('Set-Cookie', cookieHeader('hd_session', token, {
         maxAge: Math.floor(config.sessionTtlMs / 1000),
-        secure: Boolean(req.socket.encrypted),
+        secure: Boolean(req.socket.encrypted || forwardedProto === 'https'),
       }));
       res.json({ ok: true });
     } catch (error) {
@@ -282,6 +303,11 @@ export async function createHouseDropServer(overrides = {}) {
   });
 
   app.post('/api/files', requireAuth, async (req, res, next) => {
+    const uploadGate = checkUploadLimit(requestAddress(req));
+    if (!uploadGate.allowed) {
+      res.setHeader('Retry-After', String(uploadGate.retryAfter));
+      return sendError(res, 429, 'TOO_MANY_UPLOADS', 'Too many uploads from this device. Wait a minute and try again.');
+    }
     const id = crypto.randomUUID();
     const tmpPath = store.tmpPath(id);
     const finalPath = store.filePath(id);

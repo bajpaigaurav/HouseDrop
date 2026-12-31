@@ -55,6 +55,7 @@ Copy `.env.example` to `.env` if you want to change defaults. The server reads `
 | `HOUSEDROP_PIN` | generated | Optional fixed join PIN, 4 to 12 digits. |
 | `SESSION_SECRET` | generated | Optional 32+ character session-signing secret. |
 | `MAX_SSE_CLIENTS` | `64` | Maximum number of simultaneous live-screen SSE connections. |
+| `UPLOAD_LIMIT` | `30` | Maximum uploads per client IP per minute. |
 
 Commands accept the same environment variables inline, for example:
 
@@ -71,7 +72,9 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 - **Host access.** Only a loopback connection whose `Host` is `localhost`, `127.0.0.1` or `::1` is treated as the host. A remote device cannot become host by sending a header.
 - **Mutation checks.** Every POST and DELETE requires the `X-HouseDrop: 1` header, rejects cross-site fetch metadata, and checks that an Origin header (when present) matches the request host.
 - **Login throttling.** Repeated bad PINs from one address are throttled temporarily.
+- **Session lifetime and TLS.** Sessions last 24 hours by default. HouseDrop is HTTP on the LAN by default, so use a local HTTPS reverse proxy for an untrusted Wi-Fi; when the proxy sets `X-Forwarded-Proto: https`, the session cookie is marked `Secure`.
 - **Upload safety.** Uploads are streamed directly to a temp file, capped per file and in total, and committed with an atomic rename. Failed, aborted or over-limit uploads release their reservation and leave no partial file. File names are sanitized and stripped of paths; bytes are stored under random UUIDs. No user name is ever joined into a filesystem path.
+- **Upload throttling.** Upload attempts are rate-limited per client IP (`UPLOAD_LIMIT` per minute) so one device cannot exhaust the room in a burst. The board shows a clear full state and refuses new files until space is freed.
 - **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404.
 - **Preview safety.** Only raster images and text-like files get inline previews. HTML, SVG, Markdown and script-like files are never rendered as active content; text previews are served as `text/plain` and truncated. Everything else only downloads as an attachment.
 - **Response headers.** `Content-Security-Policy` restricts scripts, styles, images, media and connections to `'self'` and blocks framing. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy` are set on responses.

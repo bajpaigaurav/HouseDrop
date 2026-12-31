@@ -445,11 +445,27 @@ export default function App() {
 
   useEffect(() => {
     if (status !== 'ready') return undefined;
+    let cancelled = false;
     const source = new EventSource('/api/events');
+    const refreshFiles = () => {
+      fetch('/api/files', { credentials: 'same-origin' })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => {
+          if (cancelled || !data) return;
+          if (Array.isArray(data.files)) setFiles(data.files);
+          if (data.storage) setRoom((current) => current ? { ...current, storage: data.storage } : current);
+        })
+        .catch(() => {
+          // Keep the last known board if the reconcile fails.
+        });
+    };
     const onMessage = (event) => {
       let payload;
       try { payload = JSON.parse(event.data); } catch { return; }
-      if (payload.type === 'hello' || payload.type === 'presence') {
+      if (payload.type === 'hello') {
+        refreshFiles();
+        setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
+      } else if (payload.type === 'presence') {
         setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
       }
       if (payload.type === 'file-added' && payload.file) {
@@ -470,7 +486,10 @@ export default function App() {
     source.onerror = () => {
       // EventSource retries on its own. Keep the board usable.
     };
-    return () => source.close();
+    return () => {
+      cancelled = true;
+      source.close();
+    };
   }, [status, addToast, markFresh]);
 
   async function handleJoin(event) {
@@ -599,6 +618,8 @@ export default function App() {
   const StorageMeter = features.storageMeter?.enabled ? features.storageMeter.Meter : null;
   const CopyInviteButton = features.copyInvite?.enabled ? features.copyInvite.Button : null;
   const previewsEnabled = Boolean(PreviewDialog);
+  const storage = room?.storage;
+  const storageFull = Boolean(storage && storage.limitBytes > 0 && storage.usedBytes >= storage.limitBytes);
 
   return (
     <div className="app-shell">
@@ -634,6 +655,15 @@ export default function App() {
           <div className={`board-layout ${room?.host ? 'with-invite' : ''}`}>
             <div className="board-main">
               <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} />
+              {storageFull ? (
+                <div className="full-banner sticker-card" role="status">
+                  <IconAlert width="22" height="22" />
+                  <div>
+                    <strong>The board is full.</strong>
+                    <span>Delete a file to make room for new uploads.</span>
+                  </div>
+                </div>
+              ) : null}
               {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} /> : null}
               <div className="board-head">
                 <div>

@@ -210,6 +210,14 @@ test('a guest on the LAN must join with the PIN and receives a scoped session', 
     assert.match(setCookie, /Max-Age=86400/);
     const cookie = getCookie(login);
 
+    const forwarded = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json', 'X-Forwarded-Proto': 'https' }),
+      body: JSON.stringify({ pin: PIN }),
+    });
+    const forwardedCookie = forwarded.headers.getSetCookie?.()[0] || forwarded.headers.get('set-cookie');
+    assert.match(forwardedCookie, /; Secure/);
+
     const authedRoom = await (await fetch(`${lanBase}/api/room`, { headers: { Cookie: cookie } })).json();
     assert.equal(authedRoom.authenticated, true);
     assert.equal(authedRoom.host, false);
@@ -461,6 +469,19 @@ test('PNG, TXT, binary and zero-byte files and the PIN survive a restart', async
     if (hd) await hd.close();
     await fs.rm(dataDir, { recursive: true, force: true });
   }
+});
+
+test('upload attempts are rate-limited per client IP', async () => {
+  await withServer({ uploadLimit: 2 }, async ({ base }) => {
+    const first = await upload(base, 'one.txt', '1');
+    const second = await upload(base, 'two.txt', '2');
+    assert.equal(first.response.status, 201);
+    assert.equal(second.response.status, 201);
+    const third = await upload(base, 'three.txt', '3');
+    assert.equal(third.response.status, 429);
+    assert.equal(third.data.error, 'TOO_MANY_UPLOADS');
+    assert.match(third.response.headers.get('retry-after') || '', /^\d+$/);
+  });
 });
 
 test('SSE refuses extra live screens past the configured cap', async () => {
