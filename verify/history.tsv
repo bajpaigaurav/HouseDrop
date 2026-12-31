@@ -11,3 +11,19 @@ ts	id	event	commit	hash	note	result
 2026-12-31T18:35:52Z	cancel-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
 2026-12-31T18:35:52Z	delete-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
 2026-12-31T18:35:53Z	session-token-validity	run	e1be167	b18d847d84cc0233	exit 0, 0.1 s	holds
+2026-12-31T20:11:57Z	waived-public-theme-init-js	waive	b0996da		First-paint theme bootstrap; one DOM attribute assignment and no state to model.	waived
+2026-12-31T20:11:58Z	waived-server-app-js	waive	b0996da		HTTP routing, streaming and SSE glue; behavior is covered by 21 integration tests and verify/security-proof.mjs; pure room and session transitions live in server/room-state.js and server/auth.js.	waived
+2026-12-31T20:11:58Z	waived-server-config-js	waive	b0996da		Environment parsing and validation; limits and invalid values are exercised by tests; no standalone mutable state.	waived
+2026-12-31T20:11:58Z	waived-server-index-js	waive	b0996da		Process entrypoint that loads config, starts the server and prints URLs; no reusable state.	waived
+2026-12-31T20:11:58Z	waived-server-store-js	waive	b0996da		Filesystem persistence and temporary-trash I/O; pure room transitions are delegated to server/room-state.js; restart, quota and undo tests cover it.	waived
+2026-12-31T20:11:58Z	waived-src-app-jsx	waive	b0996da		UI composition and ephemeral client state; verified by 100x shots and the browser proofs in .100x/evidence.	waived
+2026-12-31T20:11:58Z	waived-src-features-js	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-features-invite-copy-jsx	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-features-preview-jsx	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-features-storage-meter-jsx	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-features-theme-jsx	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-features-upload-queue-jsx	waive	b0996da		Presentational UI registry and feature components; verified by 100x shots and browser proofs; no standalone pure state.	waived
+2026-12-31T20:11:58Z	waived-src-focus-js	waive	b0996da		DOM focus helper; focus trap behavior verified by .100x/evidence/round4-ui-proof.txt.	waived
+2026-12-31T20:11:59Z	waived-src-icons-jsx	waive	b0996da		Static SVG icon set; no behavior to state.	waived
+2026-12-31T20:11:59Z	waived-src-main-jsx	waive	b0996da		React mount entrypoint; no state to model.	waived
+2026-12-31T20:11:59Z	waived-src-util-js	waive	b0996da		Byte and time formatting helpers; covered by UI shots and server tests.	waived

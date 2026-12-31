@@ -1,0 +1,5 @@
+Context - I have multiple devices Android/IPhone/MacBook's/Linux servers - I face problem in sharing files and data across.
+
+Problem - As I multi devices espicialy phone which is android and mac - I face issues in transferring files and data
+I want you to first explore if there is any hosted solution which is local on local network and helps in this problem 
+Then we can discuss on the next steps - do through research and github and reddit might have multiple options before deciding to build anything  
