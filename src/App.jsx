@@ -19,6 +19,7 @@ import {
   LogoMark,
 } from './icons.jsx';
 import { features } from './features.js';
+import { getFocusable, trapTabFocus } from './focus.js';
 import { formatBytes, timeAgo } from './util.js';
 
 const MAX_PIN = 12;
@@ -72,7 +73,7 @@ function clearPinHash() {
   }
 }
 
-function Header({ room, themeToggle, connection }) {
+function Header({ room, themeToggle, connection, onLeave }) {
   return (
     <header className="site-header">
       <div className="brand-lockup">
@@ -92,6 +93,9 @@ function Header({ room, themeToggle, connection }) {
                 ? 'reconnecting...'
                 : 'connecting live...'}
           </span>
+         ) : null}
+        {room?.authenticated && !room.host ? (
+          <button type="button" className="pill leave-button" onClick={onLeave}>Leave room</button>
         ) : null}
         <span className="pill pill-quiet">
           <IconWifi width="16" height="16" />
@@ -134,7 +138,7 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
                   onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, MAX_PIN))}
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  placeholder="6 digits"
+                  placeholder="PIN"
                   maxLength={MAX_PIN}
                   autoFocus
                   aria-invalid={Boolean(error)}
@@ -308,19 +312,31 @@ function EmptyBoard() {
 
 function ConfirmDialog({ file, onCancel, onConfirm }) {
   const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (file && !dialog.open) dialog.showModal();
-    if (!file && dialog.open) dialog.close();
+    if (file && !dialog.open) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+      const items = getFocusable(dialog);
+      (items[0] || dialog).focus();
+    } else if (!file) {
+      if (dialog.open) dialog.close();
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous?.isConnected) previous.focus();
+    }
   }, [file]);
   return (
     <dialog
       ref={dialogRef}
       className="modal"
       aria-labelledby="confirm-title"
+      tabIndex={-1}
       onClose={onCancel}
       onClick={(event) => { if (event.target === dialogRef.current) onCancel(); }}
+      onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
       {file ? (
         <div className="modal-card sticker-card">
@@ -536,7 +552,7 @@ export default function App() {
     event.preventDefault();
     const cleanPin = pin.trim();
     if (!/^\d{4,12}$/.test(cleanPin)) {
-      setPinError('The PIN is the 6 digits on the host screen.');
+      setPinError('Enter the PIN from the host screen (4 to 12 digits).');
       return;
     }
     setJoining(true);
@@ -626,6 +642,7 @@ export default function App() {
     setConfirmFile(null);
     setPreviewFile((current) => (current?.id === file.id ? null : current));
     localDeleteIds.current.add(file.id);
+    let cleanupMs = 9000;
     try {
       const response = await fetch(`/api/files/${encodeURIComponent(file.id)}`, {
         method: 'DELETE',
@@ -644,6 +661,7 @@ export default function App() {
       setRoom((current) => current ? { ...current, storage: data.storage || current.storage } : current);
       const undoWindowMs = Number(data.undoWindowMs) || 0;
       if (undoWindowMs > 0) {
+        cleanupMs = undoWindowMs + 1000;
         addToast(`Deleted ${file.name}`, 'ok', {
           duration: undoWindowMs + 400,
           action: { label: 'Undo', onClick: () => handleUndo(file) },
@@ -654,7 +672,7 @@ export default function App() {
     } catch (error) {
       addToast(error.message || 'Could not delete that file.', 'error');
     } finally {
-      window.setTimeout(() => localDeleteIds.current.delete(file.id), 6000);
+      window.setTimeout(() => localDeleteIds.current.delete(file.id), cleanupMs);
     }
   }
 
@@ -677,6 +695,29 @@ export default function App() {
     }
   }
 
+  async function handleLeave() {
+    try {
+      await fetch('/api/session/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      });
+    } catch {
+      // Leaving locally still works if the network blips.
+    }
+    for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
+    toastTimers.current.clear();
+    localDeleteIds.current.clear();
+    setRoom(null);
+    setFiles([]);
+    setUploads([]);
+    setToasts([]);
+    setPin('');
+    setPinError('');
+    setConnection('connecting');
+    setStatus('gate');
+  }
+
   const dismissUpload = (id) => setUploads((current) => current.filter((upload) => upload.id !== id));
 
   const PreviewDialog = features.preview?.enabled ? features.preview.Dialog : null;
@@ -691,7 +732,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <div className="sun-wash" aria-hidden="true" />
-      <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} connection={connection} />
+      <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} connection={connection} onLeave={handleLeave} />
 
       {status === 'loading' ? (
         <section className="center-stage">

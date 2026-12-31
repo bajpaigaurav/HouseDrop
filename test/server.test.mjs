@@ -218,6 +218,12 @@ test('a guest on the LAN must join with the PIN and receives a scoped session', 
     const forwardedCookie = forwarded.headers.getSetCookie?.()[0] || forwarded.headers.get('set-cookie');
     assert.match(forwardedCookie, /; Secure/);
 
+    const logout = await fetch(`${lanBase}/api/session/logout`, { method: 'POST', headers: mutationHeaders() });
+    assert.equal(logout.status, 200);
+    const clearedCookie = logout.headers.getSetCookie?.()[0] || logout.headers.get('set-cookie');
+    assert.match(clearedCookie, /^hd_session=;/);
+    assert.match(clearedCookie, /Max-Age=0/);
+
     const authedRoom = await (await fetch(`${lanBase}/api/room`, { headers: { Cookie: cookie } })).json();
     assert.equal(authedRoom.authenticated, true);
     assert.equal(authedRoom.host, false);

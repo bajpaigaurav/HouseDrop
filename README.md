@@ -30,7 +30,7 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 
 - One Node process serves the built React app and the JSON/SSE API.
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
-- A device on the house Wi-Fi opens the network URL and gets the join gate. It enters the six-digit PIN, or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie.
+- A device on the house Wi-Fi opens the network URL and gets the join gate. It enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
 - Deleting a file moves it to a temporary trash for 8 seconds so the board can offer Undo, then permanently removes its bytes and metadata; every open screen removes it immediately.
 
@@ -96,11 +96,13 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 | `GET` | `/api/health` | anyone | Health and version. |
 | `GET` | `/api/room` | anyone | Room status; host also gets PIN, QR and join link. |
 | `POST` | `/api/session` | anyone with PIN | Exchange the PIN for a session cookie. |
+| `POST` | `/api/session/logout` | joined | Clear the session cookie and leave the room. |
 | `GET` | `/api/files` | joined | List files and storage usage. |
 | `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
 | `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment. |
 | `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images and text-like files. |
-| `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata. |
+| `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata; returns `undoWindowMs`. |
+| `POST` | `/api/files/:id/restore` | joined | Restore a just-deleted file during the undo window. |
 | `GET` | `/api/events` | joined | SSE stream for file and presence updates. |
 
 All mutating API calls require the `X-HouseDrop: 1` header. Browser clients also need a same-origin context.

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { getFocusable, trapTabFocus } from '../focus.js';
 import { IconAlert, IconClose, IconDownload, IconTrash } from '../icons.jsx';
 
 export function PreviewDialog({ file, onClose, onDelete }) {
   const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -11,8 +13,17 @@ export function PreviewDialog({ file, onClose, onDelete }) {
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (file && !dialog.open) dialog.showModal();
-    if (!file && dialog.open) dialog.close();
+    if (file && !dialog.open) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+      const items = getFocusable(dialog);
+      (items[0] || dialog).focus();
+    } else if (!file) {
+      if (dialog.open) dialog.close();
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous?.isConnected) previous.focus();
+    }
   }, [file]);
 
   useEffect(() => {
@@ -46,8 +57,10 @@ export function PreviewDialog({ file, onClose, onDelete }) {
       ref={dialogRef}
       className="modal preview-modal"
       aria-labelledby="preview-title"
+      tabIndex={-1}
       onClose={onClose}
       onClick={(event) => { if (event.target === dialogRef.current) onClose(); }}
+      onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
       {file ? (
         <div className="modal-card preview-card sticker-card">

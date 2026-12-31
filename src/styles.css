@@ -224,6 +224,16 @@ svg {
   background: var(--panel);
 }
 
+.leave-button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.leave-button:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--shadow);
+}
+
 .live-dot {
   width: 8px;
   height: 8px;

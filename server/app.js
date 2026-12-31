@@ -256,6 +256,15 @@ export async function createHouseDropServer(overrides = {}) {
     }
   });
 
+  app.post('/api/session/logout', (req, res) => {
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    res.setHeader('Set-Cookie', cookieHeader('hd_session', '', {
+      maxAge: 0,
+      secure: Boolean(req.socket.encrypted || forwardedProto === 'https'),
+    }));
+    res.json({ ok: true });
+  });
+
   app.get('/api/room', async (req, res, next) => {
     try {
       const auth = authFromRequest(req);
