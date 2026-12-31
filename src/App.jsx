@@ -235,7 +235,7 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
 
 function FileCard({ file, onPreview, onDelete, previewsEnabled }) {
   const kind = fileKind(file);
-  const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 0.75;
+  const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 1.25;
   const hasPreview = previewsEnabled && Boolean(file.previewUrl);
   const previewContent = previewsEnabled && file.preview === 'image' ? (
     <img className="file-thumb" src={file.previewUrl} alt="" loading="lazy" />
