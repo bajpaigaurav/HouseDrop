@@ -1,0 +1,10 @@
+Session token validity: sampled (fixed clock, chosen secrets and malformed cases)
+PASS session-token-valid
+FAIL session-token-expires-at-exp: a token at exactly exp must be refused: expected null, got {"exp":1800000060000,"iat":1800000000000,"jti":"248bc0fd-75fc-4c0b-b20b-542cb8ad776e"}
+PASS tampered-token-rejected
+PASS wrong-secret-rejected
+PASS malformed-token-rejected
+PASS pin-compare-constant-shape
+PASS generated-pin-is-six-digits
+PASS session-cookie-flags
+7 of 8 checks passed.

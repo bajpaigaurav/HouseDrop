@@ -1,0 +1,30 @@
+Model HouseDrop room quota and files, limit 4. 5435 states, 36500 transitions, deepest path 5.
+Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
+  assumes limitBytes is 4 and file sizes are whole units from 0 to 4; zero, a negative, a fraction and a value above the limit are tried
+  assumes one room and one server process; uploads commit exactly what they reserved and concurrent requests are serialized by Node and not modeled
+  assumes at most three file ids (f1, f2, f3) are used in the model; names are display data and duplicate names are allowed
+  assumes every reservation either commits or cancels; liveness assumes clients eventually finish or abort
+  assumes disk I/O, HTTP status codes and the filesystem are checked by the integration tests, not this model
+FAIL  inv:quota-and-shape. it is false (and 4590 more). Steps: reserve(3), commit({"id":"f1","name":"f1.bin","size":2}).
+pass  inv:unique-file-ids. 5435 states checked, exhaustive
+pass  inv:non-negative-sizes. 5435 states checked, exhaustive
+pass  guard:reserve. 43480 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+pass  post:reserve. 1596 transitions checked, exhaustive
+pass  pinned:reserve. reservedBytes pinned. Each was asked against up to 5 other values, a sample and not a proof
+pass  values:reserve. tried [-1,0,0.5,1,2,3,4,5]
+pass  guard:cancel. 43480 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+pass  post:cancel. 16305 transitions checked, exhaustive
+pass  pinned:cancel. reservedBytes pinned on 2000 of 16305 transitions. Each was asked against up to 5 other values, a sample and not a proof
+pass  values:cancel. tried [-1,0,0.5,1,2,3,4,5]
+pass  guard:commit. 108700 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+FAIL  post:commit. commit must release the file size from the reservation (and 2293 more). Steps: reserve(1), commit({"id":"f1","name":"f1.bin","size":1}).
+pass  pinned:commit. files pinned on 2000 of 3319 transitions. Each was asked against up to 8 other values, a sample and not a proof, and the model holds more values of files than the 8 it was asked with
+pass  values:commit. tried [{"id":"f1","name":"f1.bin","size":0},{"id":"f1","name":"f1.bin","size":1},{"id":"f1","name":"f1.bin","size":2},{"id":"f1","name":"f1.bin","size":3.... They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  guard:delete. 27175 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+pass  post:delete. 15280 transitions checked, exhaustive
+pass  pinned:delete. files pinned on 2000 of 15280 transitions. Each was asked against up to 8 other values, a sample and not a proof, and the model holds more values of files than the 8 it was asked with
+pass  values:delete. tried ["missing","","f1","f2","f3"]. They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  pure. no apply changed its input
+pass  deadlock. every state has a step or is a stopping point, exhaustive
+pass  coverage. every step was possible somewhere, 4 of 4
+pass  live:reservations-return-to-zero. holds from 4348 states under strong fairness, exhaustive

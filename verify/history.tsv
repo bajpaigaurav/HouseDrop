@@ -1,0 +1,13 @@
+ts	id	event	commit	hash	note	result
+2026-12-31T18:34:53Z	quota-invariant	add	e1be167	923141a31b8ccfcd	In every reachable room state, usedBytes + reservedBytes <= limitBytes, every file size is a non-negative integer, and file ids are unique.	unchecked
+2026-12-31T18:34:59Z	reserve-transition	add	e1be167	923141a31b8ccfcd	reserveUpload(bytes) accepts only non-negative integer bytes that fit in the room and returns a room with reservedBytes increased by exactly bytes and files unchanged.	unchecked
+2026-12-31T18:34:59Z	commit-transition	add	e1be167	923141a31b8ccfcd	commitUpload(file) accepts only a unique non-empty file id within the active reservation and returns a room with the file appended, its size released from reservedBytes, and existing files unchanged.	unchecked
+2026-12-31T18:34:59Z	cancel-transition	add	e1be167	923141a31b8ccfcd	cancelUpload(bytes) accepts only a non-negative integer amount no greater than reservedBytes and returns a room with reservedBytes decreased by exactly bytes and files unchanged.	unchecked
+2026-12-31T18:34:59Z	delete-transition	add	e1be167	923141a31b8ccfcd	deleteFile(id) accepts only an existing file id and returns a room with exactly that file removed and reservedBytes and limitBytes unchanged.	unchecked
+2026-12-31T18:35:00Z	session-token-validity	add	e1be167	b18d847d84cc0233	A session token verifies only when its HMAC signature matches the current secret and its exp is in the future; tampered, expired, wrong-secret and malformed tokens are rejected.	unchecked
+2026-12-31T18:35:47Z	quota-invariant	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2026-12-31T18:35:50Z	reserve-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2026-12-31T18:35:51Z	commit-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2026-12-31T18:35:52Z	cancel-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2026-12-31T18:35:52Z	delete-transition	run	e1be167	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2026-12-31T18:35:53Z	session-token-validity	run	e1be167	b18d847d84cc0233	exit 0, 0.1 s	holds

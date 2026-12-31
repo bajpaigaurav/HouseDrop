@@ -1,0 +1,30 @@
+Model HouseDrop room quota and files, limit 4. 2844 states, 41132 transitions, deepest path 5.
+BOUNDED. The exploration stopped after following 2000 states that exist only because the code accepted a step the model forbids (MAX_OFF_MODEL). A pass means nothing was found in what was visited, not a proof.
+  assumes limitBytes is 4 and file sizes are whole units from 0 to 4; zero, a negative, a fraction and a value above the limit are tried
+  assumes one room and one server process; uploads commit exactly what they reserved and concurrent requests are serialized by Node and not modeled
+  assumes at most three file ids (f1, f2, f3) are used in the model; names are display data and duplicate names are allowed
+  assumes every reservation either commits or cancels; liveness assumes clients eventually finish or abort
+  assumes disk I/O, HTTP status codes and the filesystem are checked by the integration tests, not this model
+FAIL  inv:quota-and-shape. it is false (and 1999 more). Steps: !reserve(5).
+pass  inv:unique-file-ids. 2844 states checked, bounded
+pass  inv:non-negative-sizes. 2844 states checked, bounded
+FAIL  guard:reserve. the model forbids reserve(5) but the implementation accepted it and changed the state to {"limitBytes":4,"files":[],"reservedBytes":5} (and 15467 more). Steps: reserve(5).
+pass  post:reserve. 1596 transitions checked, bounded
+pass  pinned:reserve. reservedBytes pinned. Each was asked against up to 5 other values, a sample and not a proof
+pass  values:reserve. tried [-1,0,0.5,1,2,3,4,5]
+pass  guard:cancel. 22752 enabled and refused cases agree with the implementation, every refusal an error, bounded
+pass  post:cancel. 9759 transitions checked, bounded
+pass  pinned:cancel. reservedBytes pinned. Each was asked against up to 5 other values, a sample and not a proof
+pass  values:cancel. tried [-1,0,0.5,1,2,3,4,5]
+pass  guard:commit. 56880 enabled and refused cases agree with the implementation, every refusal an error, bounded
+pass  post:commit. 10092 transitions checked, bounded
+pass  pinned:commit. files, reservedBytes pinned. Each was asked against up to 8 other values, a sample and not a proof, and the model holds more values of files than the 8 it was asked with
+pass  values:commit. tried [{"id":"f1","name":"f1.bin","size":0},{"id":"f1","name":"f1.bin","size":1},{"id":"f1","name":"f1.bin","size":2},{"id":"f1","name":"f1.bin","size":3.... They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  guard:delete. 14220 enabled and refused cases agree with the implementation, every refusal an error, bounded
+pass  post:delete. 6217 transitions checked, bounded
+pass  pinned:delete. files pinned on 2000 of 2169 transitions. Each was asked against up to 8 other values, a sample and not a proof, and the model holds more values of files than the 8 it was asked with
+pass  values:delete. tried ["missing","","f1","f2","f3"]. They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  pure. no apply changed its input
+pass  deadlock. every state has a step or is a stopping point, bounded
+pass  coverage. 4 of 4 steps reached so far. Not decided on a bounded search
+FAIL  live:reservations-return-to-zero. not decided. The exploration stopped at a bound, so a state that looks stuck may only be unexplored. Raise MAX_STATES and MAX_DEPTH, or shrink the model.
