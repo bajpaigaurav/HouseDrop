@@ -4,14 +4,11 @@ import {
   IconArchive,
   IconAudio,
   IconCheck,
-  IconClose,
-  IconCopy,
   IconDownload,
   IconEye,
   IconFile,
   IconImage,
   IconLock,
-  IconMoon,
   IconPdf,
   IconSparkle,
   IconSun,
@@ -21,33 +18,13 @@ import {
   IconWifi,
   LogoMark,
 } from './icons.jsx';
+import { features } from './features.js';
+import { formatBytes, timeAgo } from './util.js';
 
 const MAX_PIN = 12;
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
-
-function timeAgo(iso) {
-  const then = new Date(iso).getTime();
-  if (!Number.isFinite(then)) return 'just now';
-  const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
-  if (seconds < 45) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
-  return new Date(then).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function fileKind(file) {
@@ -95,22 +72,7 @@ function clearPinHash() {
   }
 }
 
-function ThemeToggle({ theme, onChange }) {
-  const next = theme === 'dark' ? 'light' : 'dark';
-  return (
-    <button
-      type="button"
-      className="icon-button theme-toggle"
-      onClick={() => onChange(next)}
-      aria-label={`Switch to ${next} theme`}
-      title={`Switch to ${next} theme`}
-    >
-      {theme === 'dark' ? <IconSun width="20" height="20" /> : <IconMoon width="20" height="20" />}
-    </button>
-  );
-}
-
-function Header({ room, theme, onTheme }) {
+function Header({ room, themeToggle }) {
   return (
     <header className="site-header">
       <div className="brand-lockup">
@@ -131,7 +93,7 @@ function Header({ room, theme, onTheme }) {
           <IconWifi width="16" height="16" />
           Wi-Fi only
         </span>
-        <ThemeToggle theme={theme} onChange={onTheme} />
+        {themeToggle}
       </div>
     </header>
   );
@@ -186,7 +148,7 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
   );
 }
 
-function InviteCard({ room, onCopy, copied }) {
+function InviteCard({ room, copyButton }) {
   if (!room?.host) return null;
   const hasLan = Array.isArray(room.lanUrls) && room.lanUrls.length > 0;
   return (
@@ -207,32 +169,13 @@ function InviteCard({ room, onCopy, copied }) {
       </div>
       <div className="join-link-row">
         <span className="join-link">{room.joinUrl}</span>
-        <button type="button" className="btn btn-small" onClick={onCopy}>
-          {copied ? <IconCheck width="18" height="18" /> : <IconCopy width="18" height="18" />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        {copyButton}
       </div>
       {!hasLan ? (
         <p className="invite-note">No Wi-Fi address found. Join this machine with localhost, or open the server on a network address.</p>
       ) : null}
       <p className="invite-note">Anyone with this PIN can delete files. Share it with the house, not with guests on the network.</p>
     </aside>
-  );
-}
-
-function StorageMeter({ storage, compact = false }) {
-  if (!storage) return null;
-  const percent = storage.limitBytes > 0 ? Math.min(100, Math.round((storage.usedBytes / storage.limitBytes) * 100)) : 0;
-  return (
-    <div className={`storage-meter ${compact ? 'storage-compact' : ''}`} aria-label={`Storage used: ${formatBytes(storage.usedBytes)} of ${formatBytes(storage.limitBytes)}`}>
-      <div className="storage-copy">
-        <span>Storage</span>
-        <strong>{formatBytes(storage.usedBytes)} <span>of {formatBytes(storage.limitBytes)}</span></strong>
-      </div>
-      <div className="storage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}>
-        <span style={{ width: `${percent}%` }} />
-      </div>
-    </div>
   );
 }
 
@@ -290,37 +233,11 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
   );
 }
 
-function UploadQueue({ uploads, onDismiss }) {
-  if (!uploads.length) return null;
-  return (
-    <section className="upload-queue" aria-label="Uploads" aria-live="polite">
-      {uploads.map((upload) => (
-        <div key={upload.id} className={`upload-row upload-${upload.state}`}>
-          <div className="upload-top">
-            <span className="upload-name">{upload.name}</span>
-            <span className="upload-size">{upload.state === 'error' ? 'failed' : `${upload.progress}%`}</span>
-            {upload.state === 'error' ? (
-              <button type="button" className="icon-button tiny" onClick={() => onDismiss(upload.id)} aria-label={`Dismiss upload error for ${upload.name}`}>
-                <IconClose width="16" height="16" />
-              </button>
-            ) : null}
-          </div>
-          {upload.state === 'error' ? (
-            <p className="upload-error"><IconAlert width="16" height="16" />{upload.error}</p>
-          ) : (
-            <div className="upload-track"><span style={{ width: `${upload.progress}%` }} /></div>
-          )}
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function FileCard({ file, onPreview, onDelete }) {
+function FileCard({ file, onPreview, onDelete, previewsEnabled }) {
   const kind = fileKind(file);
   const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 0.75;
-  const hasPreview = Boolean(file.previewUrl);
-  const previewContent = file.preview === 'image' ? (
+  const hasPreview = previewsEnabled && Boolean(file.previewUrl);
+  const previewContent = previewsEnabled && file.preview === 'image' ? (
     <img className="file-thumb" src={file.previewUrl} alt="" loading="lazy" />
   ) : (
     <div className={`file-glyph kind-${kind}`}>
@@ -407,90 +324,6 @@ function ConfirmDialog({ file, onCancel, onConfirm }) {
   );
 }
 
-function PreviewDialog({ file, onClose, onDelete }) {
-  const dialogRef = useRef(null);
-  const [text, setText] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [truncated, setTruncated] = useState(false);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (file && !dialog.open) dialog.showModal();
-    if (!file && dialog.open) dialog.close();
-  }, [file]);
-
-  useEffect(() => {
-    if (!file || file.preview !== 'text') {
-      setText('');
-      setLoading(false);
-      setError('');
-      setTruncated(false);
-      return undefined;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    setText('');
-    fetch(file.previewUrl, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('That preview could not be loaded.');
-        setTruncated(response.headers.get('x-preview-truncated') === '1');
-        return response.text();
-      })
-      .then((value) => setText(value))
-      .catch((requestError) => {
-        if (requestError.name !== 'AbortError') setError(requestError.message || 'That preview could not be loaded.');
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [file]);
-
-  return (
-    <dialog
-      ref={dialogRef}
-      className="modal preview-modal"
-      aria-labelledby="preview-title"
-      onClose={onClose}
-      onClick={(event) => { if (event.target === dialogRef.current) onClose(); }}
-    >
-      {file ? (
-        <div className="modal-card preview-card sticker-card">
-          <div className="preview-head">
-            <div>
-              <p className="eyebrow">PREVIEW</p>
-              <h2 id="preview-title">{file.name}</h2>
-            </div>
-            <button type="button" className="icon-button" onClick={onClose} aria-label="Close preview" title="Close">
-              <IconClose width="22" height="22" />
-            </button>
-          </div>
-          <div className="preview-stage">
-            {file.preview === 'image' ? (
-              <img className="preview-image" src={file.previewUrl} alt={file.name} />
-            ) : null}
-            {file.preview === 'text' ? (
-              loading ? <p className="preview-loading">Opening the text...</p> : error ? <p className="form-error"><IconAlert width="18" height="18" />{error}</p> : <pre className="preview-text">{text}{truncated ? '\n\n[first part shown]' : ''}</pre>
-            ) : null}
-          </div>
-          <div className="modal-actions">
-            <a className="btn btn-primary" href={file.downloadUrl} download>
-              <IconDownload width="19" height="19" />
-              Download
-            </a>
-            <button type="button" className="btn btn-danger" onClick={() => onDelete(file)}>
-              <IconTrash width="18" height="18" />
-              Delete
-            </button>
-            <button type="button" className="btn" onClick={onClose}>Close</button>
-          </div>
-        </div>
-      ) : null}
-    </dialog>
-  );
-}
-
 function ToastStack({ toasts }) {
   return (
     <div className="toast-stack" aria-live="polite" aria-atomic="false">
@@ -520,7 +353,6 @@ export default function App() {
   const [confirmFile, setConfirmFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [copied, setCopied] = useState(false);
   const localUploadIds = useRef(new Set());
   const localDeleteIds = useRef(new Set());
   const toastTimers = useRef(new Map());
@@ -614,9 +446,6 @@ export default function App() {
       if (payload.type === 'file-added' && payload.file) {
         setFiles((current) => [payload.file, ...current.filter((file) => file.id !== payload.file.id)]);
         setRoom((current) => current ? { ...current, storage: payload.storage || current.storage } : current);
-        if (!localUploadIds.current.has(payload.file.id)) {
-          addToast(`New on the board: ${payload.file.name}`);
-        }
       }
       if (payload.type === 'file-removed' && payload.id) {
         setFiles((current) => {
@@ -660,6 +489,7 @@ export default function App() {
       await enterRoom(roomData);
     } catch (error) {
       setPinError(error.message || 'That PIN is not right. Check the host screen and try again.');
+      setStatus('gate');
     } finally {
       setJoining(false);
     }
@@ -752,24 +582,19 @@ export default function App() {
     }
   }
 
-  async function copyInvite() {
-    if (!room?.joinUrl) return;
-    try {
-      await navigator.clipboard.writeText(room.joinUrl);
-      setCopied(true);
-      addToast('Invite link copied');
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      addToast('Copy is blocked here. Select the link and copy it instead.', 'error');
-    }
-  }
-
   const dismissUpload = (id) => setUploads((current) => current.filter((upload) => upload.id !== id));
+
+  const PreviewDialog = features.preview?.enabled ? features.preview.Dialog : null;
+  const ThemeToggle = features.theme?.enabled ? features.theme.Toggle : null;
+  const UploadQueue = features.uploadQueue?.enabled ? features.uploadQueue.Queue : null;
+  const StorageMeter = features.storageMeter?.enabled ? features.storageMeter.Meter : null;
+  const CopyInviteButton = features.copyInvite?.enabled ? features.copyInvite.Button : null;
+  const previewsEnabled = Boolean(PreviewDialog);
 
   return (
     <div className="app-shell">
       <div className="sun-wash" aria-hidden="true" />
-      <Header room={room} theme={theme} onTheme={setTheme} />
+      <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} />
 
       {status === 'loading' ? (
         <section className="center-stage">
@@ -800,25 +625,30 @@ export default function App() {
           <div className={`board-layout ${room?.host ? 'with-invite' : ''}`}>
             <div className="board-main">
               <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} />
-              <UploadQueue uploads={uploads} onDismiss={dismissUpload} />
+              {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} /> : null}
               <div className="board-head">
                 <div>
                   <p className="eyebrow">{room?.host ? 'THE HOUSE BOARD' : 'SHARED ON THE HOUSE WI-FI'}</p>
                   <h2>On the board <span className="count-chip">{files.length}</span></h2>
                 </div>
-                <StorageMeter storage={room?.storage} compact />
+                {StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
               </div>
               {files.length ? (
                 <div className="file-grid">
                   {files.map((file) => (
-                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} />
+                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} />
                   ))}
                 </div>
               ) : (
                 <EmptyBoard />
               )}
             </div>
-            {room?.host ? <InviteCard room={room} onCopy={copyInvite} copied={copied} /> : null}
+            {room?.host ? (
+              <InviteCard
+                room={room}
+                copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
+              />
+            ) : null}
           </div>
           <footer className="site-footer">
             <span><IconLock width="16" height="16" /> House Wi-Fi only. No cloud, no account, no upload to the internet.</span>
@@ -832,11 +662,13 @@ export default function App() {
         onCancel={() => setConfirmFile(null)}
         onConfirm={handleDelete}
       />
-      <PreviewDialog
-        file={previewFile}
-        onClose={() => setPreviewFile(null)}
-        onDelete={(file) => { setPreviewFile(null); setConfirmFile(file); }}
-      />
+      {PreviewDialog ? (
+        <PreviewDialog
+          file={previewFile}
+          onClose={() => setPreviewFile(null)}
+          onDelete={(file) => { setPreviewFile(null); setConfirmFile(file); }}
+        />
+      ) : null}
       <ToastStack toasts={toasts} />
     </div>
   );

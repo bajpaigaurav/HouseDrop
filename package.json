@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "description": "HouseDrop - share anything on the house Wi-Fi",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "vite build",
     "prestart": "npm run build",
     "start": "node server/index.js",
     "test": "node --test",
-    "check": "npm run build && node --test"
+    "verify": "node verify/check.mjs",
+    "check": "npm run build && node --test && npm run verify"
   },
   "dependencies": {
     "express": "^5.3.0",

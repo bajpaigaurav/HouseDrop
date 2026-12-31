@@ -1,0 +1,122 @@
+# HouseDrop
+
+Share anything across the house Wi-Fi from a browser. No app, no account, no cloud.
+
+Start one Node server on any computer on your home network. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files together. Files stay in the server's `data/` folder and never leave your network.
+
+## Quick start
+
+Requires Node.js 22 or newer.
+
+```bash
+npm install
+npm start
+```
+
+`npm start` builds the browser app and starts the server. Open the local URL it prints on the host machine (`http://localhost:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN.
+
+The server prints the local URL, network URLs, PIN, data folder and limits on start. Stop it with `Ctrl+C`.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | Builds the frontend, then serves the app and API. |
+| `npm run build` | Builds the React frontend into `dist/`. |
+| `npm test` | Runs the unit and integration tests. |
+| `npm run check` | Builds and runs the tests. |
+
+## How it works
+
+- One Node process serves the built React app and the JSON/SSE API.
+- The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
+- A device on the house Wi-Fi opens the network URL and gets the join gate. It enters the six-digit PIN, or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie.
+- Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
+- Deleting a file removes both its bytes and its metadata, and tells every open screen to remove it.
+
+Everything is stored in `data/`:
+- `data/files/<uuid>` - file bytes
+- `data/state.json` - file metadata
+- `data/settings.json` - generated PIN and session secret (file mode 0600)
+
+`data/` is ignored by git. To start fresh, stop the server and remove `data/`.
+
+## Configuration
+
+Copy `.env.example` to `.env` if you want to change defaults. The server reads `.env` from the working directory when it starts.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port. |
+| `HOST` | `0.0.0.0` | Bind address. Use `127.0.0.1` to restrict to the host only. |
+| `DATA_DIR` | `./data` | Folder for files, metadata and settings. |
+| `MAX_FILE_MB` | `1024` | Maximum size of one upload in MB. |
+| `MAX_STORAGE_MB` | `10240` | Maximum total bytes of files plus in-flight reservations. |
+| `HOUSEDROP_PIN` | generated | Optional fixed join PIN, 4 to 12 digits. |
+| `SESSION_SECRET` | generated | Optional 32+ character session-signing secret. |
+
+Commands accept the same environment variables inline, for example:
+
+```bash
+PORT=8080 MAX_FILE_MB=200 MAX_STORAGE_MB=2000 npm start
+```
+
+## Security model
+
+HouseDrop is designed for a trusted home network, not for internet exposure.
+
+- **LAN-only by default.** The UI and API make no external network calls, load no CDNs or remote fonts, and send files nowhere except the local server. Bind to `127.0.0.1` if you only want the host machine.
+- **Join gate.** Guests need the room PIN to get a signed, HttpOnly, SameSite=Lax session cookie. Session tokens are HMAC-signed with a secret kept in `data/settings.json`; forged, tampered and expired tokens are rejected.
+- **Host access.** Only a loopback connection whose `Host` is `localhost`, `127.0.0.1` or `::1` is treated as the host. A remote device cannot become host by sending a header.
+- **Mutation checks.** Every POST and DELETE requires the `X-HouseDrop: 1` header, rejects cross-site fetch metadata, and checks that an Origin header (when present) matches the request host.
+- **Login throttling.** Repeated bad PINs from one address are throttled temporarily.
+- **Upload safety.** Uploads are streamed directly to a temp file, capped per file and in total, and committed with an atomic rename. Failed, aborted or over-limit uploads release their reservation and leave no partial file. File names are sanitized and stripped of paths; bytes are stored under random UUIDs. No user name is ever joined into a filesystem path.
+- **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404.
+- **Preview safety.** Only raster images and text-like files get inline previews. HTML, SVG, Markdown and script-like files are never rendered as active content; text previews are served as `text/plain` and truncated. Everything else only downloads as an attachment.
+- **Response headers.** `Content-Security-Policy` restricts scripts, styles, images, media and connections to `'self'` and blocks framing. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy` are set on responses.
+- **Limits.** Per-file and total storage caps, JSON body limit, request timeouts and filename length limits are enforced.
+- **No directory listing.** The app never exposes `data/`; unknown API routes return JSON 404s and unknown paths serve the app shell.
+
+### What HouseDrop does not do
+
+- No HTTPS/TLS by default. On an untrusted network, put it behind a local TLS reverse proxy or use a trusted VLAN.
+- No encryption at rest. Files on disk are readable by anyone with access to the server's `data/` folder.
+- No accounts or per-user permissions. Anyone with the room PIN can upload, download and delete any file in the room.
+- No multi-room support, file versioning, automatic expiry, backups, resumable uploads, or video/audio transcoding.
+- Not safe to expose directly to the internet or a public proxy.
+
+## API summary
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | anyone | Health and version. |
+| `GET` | `/api/room` | anyone | Room status; host also gets PIN, QR and join link. |
+| `POST` | `/api/session` | anyone with PIN | Exchange the PIN for a session cookie. |
+| `GET` | `/api/files` | joined | List files and storage usage. |
+| `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
+| `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment. |
+| `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images and text-like files. |
+| `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata. |
+| `GET` | `/api/events` | joined | SSE stream for file and presence updates. |
+
+All mutating API calls require the `X-HouseDrop: 1` header. Browser clients also need a same-origin context.
+
+## Tests and verification
+
+```bash
+npm test
+```
+
+The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs host access, upload/download byte equality (including SHA-256), zero-byte and binary files, quota and oversize refusals, restart persistence, path-traversal refusals, cross-origin and missing-header mutation blocks, safe previews/download headers, and two-client SSE updates.
+
+The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `node verify/check.mjs` to re-check it.
+
+## Project layout
+
+- `server/` - Express server, config, room state, storage, auth helpers.
+- `src/` - React frontend, icons, styles, and optional feature modules under `src/features/`.
+- `public/` - favicon and static public assets.
+- `test/` - Node test runner tests.
+- `verify/` - room-property checker and ledger.
+- `data/` - runtime files (ignored).
+- `.100x/` - build run state and evidence (ignored).

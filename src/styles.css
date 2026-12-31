@@ -544,6 +544,12 @@ svg {
   transform: rotate(-1deg) scale(1.008);
 }
 
+.drop-zone.is-dragging .drop-copy h2,
+.drop-zone.is-dragging .drop-copy p,
+.drop-zone.is-dragging .eyebrow {
+  color: var(--on-sun);
+}
+
 .drop-sticker {
   display: flex;
   align-items: center;
