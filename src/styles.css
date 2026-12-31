@@ -632,6 +632,11 @@ svg {
   font-weight: 900;
 }
 
+.full-banner.is-near {
+  background: var(--soft);
+  color: var(--ink);
+}
+
 .drop-zone {
   display: flex;
   flex-direction: column;
@@ -1252,6 +1257,16 @@ button.file-peek {
   color: var(--mute);
   font-size: 0.78rem;
   line-height: 1.45;
+}
+
+.invite-rotate {
+  width: 100%;
+  min-height: 44px;
+}
+
+.invite-note.connection-note {
+  padding-top: 10px;
+  border-top: 2px dashed var(--dot);
 }
 
 .site-footer {

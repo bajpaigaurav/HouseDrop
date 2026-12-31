@@ -161,12 +161,16 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
             </p>
           </>
         )}
+        <p className="fine-print connection-note">
+          <IconAlert width="16" height="16" />
+          HouseDrop uses plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use a local TLS proxy on untrusted networks.
+        </p>
       </div>
     </section>
   );
 }
 
-function InviteCard({ room, copyButton }) {
+function InviteCard({ room, copyButton, onRotate, rotating }) {
   if (!room?.host) return null;
   const hasLan = Array.isArray(room.lanUrls) && room.lanUrls.length > 0;
   return (
@@ -185,6 +189,9 @@ function InviteCard({ room, copyButton }) {
           <span key={`${digit}-${index}`}>{digit}</span>
         ))}
       </div>
+      <button type="button" className="btn invite-rotate" onClick={onRotate} disabled={rotating}>
+        {rotating ? 'Changing PIN...' : 'Change PIN'}
+      </button>
       <div className="join-link-row">
         <span className="join-link">{room.joinUrl}</span>
         {copyButton}
@@ -193,6 +200,7 @@ function InviteCard({ room, copyButton }) {
         <p className="invite-note">No Wi-Fi address found. Join this machine with localhost, or open the server on a network address.</p>
       ) : null}
       <p className="invite-note">Anyone with this PIN can delete files. Share it with the house, not with guests on the network.</p>
+      <p className="invite-note connection-note">HouseDrop uses plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use a local TLS proxy on untrusted networks.</p>
     </aside>
   );
 }
@@ -392,6 +400,7 @@ export default function App() {
   const [pinError, setPinError] = useState('');
   const [joining, setJoining] = useState(false);
   const [connection, setConnection] = useState('connecting');
+  const [rotatingPin, setRotatingPin] = useState(false);
   const [uploads, setUploads] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [confirmFile, setConfirmFile] = useState(null);
@@ -695,6 +704,32 @@ export default function App() {
     }
   }
 
+  async function handleRotatePin() {
+    if (rotatingPin) return;
+    setRotatingPin(true);
+    try {
+      const response = await fetch('/api/host/rotate-pin', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not change the PIN.');
+      setRoom((current) => current ? {
+        ...current,
+        pin: data.pin,
+        joinUrl: data.joinUrl,
+        qrDataUrl: data.qrDataUrl,
+        lanUrls: data.lanUrls || current.lanUrls,
+      } : current);
+      addToast('PIN changed. Old guest sessions are signed out.');
+    } catch (error) {
+      addToast(error.message || 'Could not change the PIN.', 'error');
+    } finally {
+      setRotatingPin(false);
+    }
+  }
+
   async function handleLeave() {
     try {
       await fetch('/api/session/logout', {
@@ -728,6 +763,7 @@ export default function App() {
   const previewsEnabled = Boolean(PreviewDialog);
   const storage = room?.storage;
   const storageFull = Boolean(storage && storage.limitBytes > 0 && storage.usedBytes >= storage.limitBytes);
+  const storageNearFull = Boolean(storage && storage.limitBytes > 0 && !storageFull && storage.usedBytes / storage.limitBytes >= 0.9);
 
   return (
     <div className="app-shell">
@@ -771,6 +807,14 @@ export default function App() {
                     <span>Delete a file to make room for new uploads.</span>
                   </div>
                 </div>
+              ) : storageNearFull ? (
+                <div className="full-banner sticker-card is-near" role="status">
+                  <IconAlert width="22" height="22" />
+                  <div>
+                    <strong>The board is almost full.</strong>
+                    <span>Delete a file to make room for new uploads.</span>
+                  </div>
+                </div>
               ) : null}
               {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} /> : null}
               <div className="board-head">
@@ -794,6 +838,8 @@ export default function App() {
               <InviteCard
                 room={room}
                 copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
+                onRotate={handleRotatePin}
+                rotating={rotatingPin}
               />
             ) : null}
           </div>

@@ -31,7 +31,8 @@ export function readConfig(overrides = {}) {
   if (sessionSecret !== null && (typeof sessionSecret !== 'string' || sessionSecret.length < 32)) {
     throw new Error('SESSION_SECRET must be at least 32 characters.');
   }
-  const sessionTtlMs = overrides.sessionTtlMs ?? 24 * 60 * 60 * 1000;
+  const sessionTtlHours = overrides.sessionTtlHours ?? positiveInt(env.SESSION_TTL_HOURS ?? 24, 'SESSION_TTL_HOURS');
+  const sessionTtlMs = overrides.sessionTtlMs ?? sessionTtlHours * 60 * 60 * 1000;
   const maxSseClients = overrides.maxSseClients ?? positiveInt(env.MAX_SSE_CLIENTS ?? 64, 'MAX_SSE_CLIENTS');
   const uploadLimit = overrides.uploadLimit ?? positiveInt(env.UPLOAD_LIMIT ?? 30, 'UPLOAD_LIMIT');
   const uploadWindowMs = overrides.uploadWindowMs ?? 60 * 1000;

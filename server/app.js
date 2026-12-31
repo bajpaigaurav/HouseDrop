@@ -265,6 +265,35 @@ export async function createHouseDropServer(overrides = {}) {
     res.json({ ok: true });
   });
 
+  app.post('/api/host/rotate-pin', requireAuth, async (req, res, next) => {
+    try {
+      if (req.auth.role !== 'host') {
+        return sendError(res, 403, 'HOST_ONLY', 'Only the host screen can change the PIN.');
+      }
+      const pin = await store.rotatePin();
+      for (const client of [...sseClients]) {
+        try {
+          client.end();
+        } catch {
+          // The connection is already closed.
+        }
+        sseClients.delete(client);
+      }
+      const port = getPort();
+      const lanUrls = getLanUrls(port);
+      const base = lanUrls[0] || `http://127.0.0.1:${port}`;
+      const joinUrl = `${base}/#pin=${encodeURIComponent(pin)}`;
+      const qrDataUrl = await QRCode.toDataURL(joinUrl, {
+        margin: 1,
+        width: 280,
+        errorCorrectionLevel: 'M',
+      });
+      res.json({ ok: true, pin, joinUrl, qrDataUrl, lanUrls });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get('/api/room', async (req, res, next) => {
     try {
       const auth = authFromRequest(req);

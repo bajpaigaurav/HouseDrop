@@ -291,6 +291,62 @@ test('deleting a file can be undone within the undo window', async () => {
   });
 });
 
+test('host PIN rotation signs out guests and the host-only guard holds', async () => {
+  await withServer({}, async ({ base, started }) => {
+    const lanBase = `http://${lanIPv4() || '127.0.0.1'}:${started.port}`;
+    const room = await (await fetch(`${base}/api/room`)).json();
+    const oldPin = room.pin;
+    const login = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: oldPin }),
+    });
+    assert.equal(login.status, 200);
+    const guestCookie = getCookie(login);
+    const guestRotate = await fetch(`${lanBase}/api/host/rotate-pin`, {
+      method: 'POST',
+      headers: mutationHeaders({ Cookie: guestCookie }),
+    });
+    assert.equal(guestRotate.status, 403);
+    assert.equal((await guestRotate.json()).error, 'HOST_ONLY');
+
+    const rotated = await fetch(`${base}/api/host/rotate-pin`, { method: 'POST', headers: mutationHeaders() });
+    assert.equal(rotated.status, 200);
+    const rotatedData = await rotated.json();
+    assert.match(rotatedData.pin, /^\d{6}$/);
+    assert.notEqual(rotatedData.pin, oldPin);
+    assert.match(rotatedData.qrDataUrl, /^data:image\/png;base64,/);
+    assert.equal((await fetch(`${lanBase}/api/files`, { headers: { Cookie: guestCookie } })).status, 401);
+    const oldLogin = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: oldPin }),
+    });
+    assert.equal(oldLogin.status, 401);
+    const newLogin = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: rotatedData.pin }),
+    });
+    assert.equal(newLogin.status, 200);
+  });
+});
+
+test('session TTL is configurable in hours', async () => {
+  await withServer({ sessionTtlHours: 8 }, async ({ started }) => {
+    const lanBase = `http://${lanIPv4() || '127.0.0.1'}:${started.port}`;
+    const room = await (await fetch(`http://127.0.0.1:${started.port}/api/room`)).json();
+    const login = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: room.pin }),
+    });
+    assert.equal(login.status, 200);
+    const setCookie = login.headers.getSetCookie?.()[0] || login.headers.get('set-cookie');
+    assert.match(setCookie, /Max-Age=28800/);
+  });
+});
+
 test('mutations require the HouseDrop header and same-origin, and path tricks are refused', async () => {
   await withServer({}, async ({ base }) => {
     const id = '00000000-0000-4000-8000-000000000000';

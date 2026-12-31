@@ -54,6 +54,7 @@ Copy `.env.example` to `.env` if you want to change defaults. The server reads `
 | `MAX_STORAGE_MB` | `10240` | Maximum total bytes of files plus in-flight reservations. |
 | `HOUSEDROP_PIN` | generated | Optional fixed join PIN, 4 to 12 digits. |
 | `SESSION_SECRET` | generated | Optional 32+ character session-signing secret. |
+| `SESSION_TTL_HOURS` | `24` | Session lifetime in hours. Use a shorter value on shared devices. |
 | `MAX_SSE_CLIENTS` | `64` | Maximum number of simultaneous live-screen SSE connections. |
 | `UPLOAD_LIMIT` | `30` | Maximum uploads per client IP per minute. |
 
@@ -72,7 +73,8 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 - **Host access.** Only a loopback connection whose `Host` is `localhost`, `127.0.0.1` or `::1` is treated as the host. A remote device cannot become host by sending a header.
 - **Mutation checks.** Every POST and DELETE requires the `X-HouseDrop: 1` header, rejects cross-site fetch metadata, and checks that an Origin header (when present) matches the request host.
 - **Login throttling.** Repeated bad PINs from one address are throttled temporarily.
-- **Session lifetime and TLS.** Sessions last 24 hours by default. HouseDrop is HTTP on the LAN by default, so use a local HTTPS reverse proxy for an untrusted Wi-Fi; when the proxy sets `X-Forwarded-Proto: https`, the session cookie is marked `Secure`.
+- **Session lifetime and TLS.** Sessions last 24 hours by default (`SESSION_TTL_HOURS`), and a shorter value such as 8 hours is recommended on shared devices. HouseDrop is HTTP on the LAN by default, so use a local HTTPS reverse proxy for an untrusted Wi-Fi; when the proxy sets `X-Forwarded-Proto: https`, the session cookie is marked `Secure`. The join gate and invite card also show a plain-HTTP notice.
+- **Host PIN rotation.** The host screen can change the PIN from the invite card. Rotation regenerates the PIN, rotates the session secret, signs out every guest screen and invalidates outstanding guest cookies; the host remains on loopback.
 - **Upload safety.** Uploads are streamed directly to a temp file, capped per file and in total, and committed with an atomic rename. Failed, aborted or over-limit uploads release their reservation and leave no partial file. File names are sanitized and stripped of paths; bytes are stored under random UUIDs. No user name is ever joined into a filesystem path.
 - **Upload throttling.** Upload attempts are rate-limited per client IP (`UPLOAD_LIMIT` per minute) so one device cannot exhaust the room in a burst. The board shows a clear full state and refuses new files until space is freed.
 - **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404.
@@ -97,6 +99,7 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 | `GET` | `/api/room` | anyone | Room status; host also gets PIN, QR and join link. |
 | `POST` | `/api/session` | anyone with PIN | Exchange the PIN for a session cookie. |
 | `POST` | `/api/session/logout` | joined | Clear the session cookie and leave the room. |
+| `POST` | `/api/host/rotate-pin` | host only | Regenerate the PIN, rotate the session secret, and sign out guests. |
 | `GET` | `/api/files` | joined | List files and storage usage. |
 | `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
 | `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment. |

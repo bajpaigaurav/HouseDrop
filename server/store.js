@@ -80,6 +80,23 @@ export class RoomStore {
     await fs.chmod(this.settingsPath, 0o600).catch(() => {});
   }
 
+  async rotatePin() {
+    const previousPin = this.pinValue;
+    const previousSecret = this.secret;
+    const pin = generatePin();
+    const secret = crypto.randomBytes(32).toString('hex');
+    this.pinValue = pin;
+    this.secret = secret;
+    try {
+      await this.writeSettings();
+    } catch (error) {
+      this.pinValue = previousPin;
+      this.secret = previousSecret;
+      throw error;
+    }
+    return pin;
+  }
+
   async loadState() {
     let parsed = null;
     let corrupt = false;
