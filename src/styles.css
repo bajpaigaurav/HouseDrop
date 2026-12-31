@@ -1530,7 +1530,14 @@ dialog.modal::backdrop {
   }
 
   .invite-card {
-    position: static;
+    position: relative;
+    top: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .pill-quiet {
+    display: none;
   }
 }
 

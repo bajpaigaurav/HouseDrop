@@ -406,10 +406,10 @@ export default function App() {
   const [confirmFile, setConfirmFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [freshId, setFreshId] = useState(null);
+  const [freshIds, setFreshIds] = useState(() => new Set());
   const localDeleteIds = useRef(new Set());
   const toastTimers = useRef(new Map());
-  const freshTimer = useRef(null);
+  const freshTimers = useRef(new Map());
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -437,15 +437,25 @@ export default function App() {
   }, []);
 
   const markFresh = useCallback((id) => {
-    setFreshId(id);
-    if (freshTimer.current) window.clearTimeout(freshTimer.current);
-    freshTimer.current = window.setTimeout(() => setFreshId(null), 2600);
+    setFreshIds((current) => new Set(current).add(id));
+    const existing = freshTimers.current.get(id);
+    if (existing) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      setFreshIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      freshTimers.current.delete(id);
+    }, 2600);
+    freshTimers.current.set(id, timer);
   }, []);
 
   useEffect(() => () => {
     for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
     toastTimers.current.clear();
-    if (freshTimer.current) window.clearTimeout(freshTimer.current);
+    for (const timer of freshTimers.current.values()) window.clearTimeout(timer);
+    freshTimers.current.clear();
   }, []);
 
   const enterRoom = useCallback(async (roomData) => {
@@ -827,7 +837,7 @@ export default function App() {
               {files.length ? (
                 <div className="file-grid">
                   {files.map((file) => (
-                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} isNew={file.id === freshId} />
+                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} isNew={freshIds.has(file.id)} />
                   ))}
                 </div>
               ) : (
