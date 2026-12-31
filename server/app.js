@@ -1,0 +1,613 @@
+import express from 'express';
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import QRCode from 'qrcode';
+import { readConfig, VERSION } from './config.js';
+import { RoomStore, UUID_RE } from './store.js';
+import { RoomError, usedBytes } from './room-state.js';
+import {
+  contentDisposition,
+  cookieHeader,
+  createSession,
+  isHostRequest,
+  parseCookies,
+  previewInfo,
+  safeCompare,
+  sanitizeFilename,
+  sanitizeMime,
+  verifySession,
+} from './auth.js';
+
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function sendError(res, status, code, message) {
+  if (res.headersSent || res.writableEnded) return;
+  res.status(status).json({ error: code, message });
+}
+
+function publicFile(file) {
+  const preview = previewInfo(file.name);
+  return {
+    id: file.id,
+    name: file.name,
+    size: file.size,
+    mime: file.mime || 'application/octet-stream',
+    uploadedAt: file.uploadedAt,
+    preview: preview ? preview.kind : null,
+    downloadUrl: `/api/files/${file.id}/download`,
+    previewUrl: preview ? `/api/files/${file.id}/preview` : null,
+  };
+}
+
+function getLanUrls(port) {
+  const urls = [];
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const info of addresses || []) {
+      if (info.family !== 'IPv4' || info.internal) continue;
+      if (info.address.startsWith('169.254.')) continue;
+      urls.push(`http://${info.address}:${port}`);
+    }
+  }
+  return [...new Set(urls)];
+}
+
+function requestAddress(req) {
+  return req.socket?.remoteAddress || req.ip || 'unknown';
+}
+
+export async function createHouseDropServer(overrides = {}) {
+  const config = readConfig(overrides);
+  const store = new RoomStore({
+    dataDir: config.dataDir,
+    maxStorageBytes: config.maxStorageBytes,
+    maxFileBytes: config.maxFileBytes,
+    pin: config.pin,
+    sessionSecret: config.sessionSecret,
+  });
+  await store.init();
+
+  const app = express();
+  app.disable('x-powered-by');
+
+  let server = null;
+  let actualPort = config.port;
+  const sseClients = new Set();
+  const loginAttempts = new Map();
+  const startedAt = Date.now();
+
+  const getPort = () => server?.address()?.port ?? actualPort;
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    next();
+  });
+
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.use(express.json({ limit: '16kb' }));
+
+  function authFromRequest(req) {
+    if (isHostRequest(req)) return { role: 'host', via: 'loopback' };
+    const cookie = parseCookies(req.headers.cookie || '').hd_session;
+    const payload = verifySession(store.secret, cookie);
+    if (payload) return { role: 'guest', via: 'session', payload };
+    return null;
+  }
+
+  function requireAuth(req, res, next) {
+    req.auth = authFromRequest(req);
+    if (!req.auth) {
+      return sendError(res, 401, 'AUTH_REQUIRED', 'Join the house drop first.');
+    }
+    next();
+  }
+
+  function requireMutation(req, res, next) {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    if (req.headers['x-housedrop'] !== '1') {
+      return sendError(res, 403, 'CSRF_HEADER', 'Missing HouseDrop request header.');
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site') {
+      return sendError(res, 403, 'BAD_ORIGIN', 'Cross-origin requests are blocked.');
+    }
+    const origin = req.headers.origin;
+    if (origin) {
+      let originHost = '';
+      try {
+        originHost = new URL(String(origin)).host;
+      } catch {
+        return sendError(res, 403, 'BAD_ORIGIN', 'Cross-origin requests are blocked.');
+      }
+      if (originHost !== req.headers.host) {
+        return sendError(res, 403, 'BAD_ORIGIN', 'Cross-origin requests are blocked.');
+      }
+    }
+    next();
+  }
+
+  app.use('/api', requireMutation);
+
+  function broadcast(payload) {
+    const line = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const client of [...sseClients]) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try {
+        client.write(line);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }
+
+  function checkLoginLimit(ip) {
+    const now = Date.now();
+    const current = loginAttempts.get(ip);
+    if (!current || now > current.resetAt) {
+      loginAttempts.set(ip, { count: 0, resetAt: now + config.loginWindowMs });
+      return true;
+    }
+    return current.count < config.loginLimit;
+  }
+
+  function recordFailedLogin(ip) {
+    const now = Date.now();
+    const current = loginAttempts.get(ip);
+    if (!current || now > current.resetAt) {
+      loginAttempts.set(ip, { count: 1, resetAt: now + config.loginWindowMs });
+    } else {
+      current.count += 1;
+    }
+    if (loginAttempts.size > 2000) {
+      for (const [key, value] of loginAttempts) {
+        if (now > value.resetAt) loginAttempts.delete(key);
+      }
+    }
+  }
+
+  app.get('/api/health', (req, res) => {
+    res.json({
+      ok: true,
+      name: 'HouseDrop',
+      version: VERSION,
+      uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+    });
+  });
+
+  app.post('/api/session', (req, res, next) => {
+    try {
+      const ip = requestAddress(req);
+      if (!checkLoginLimit(ip)) {
+        res.setHeader('Retry-After', '60');
+        return sendError(res, 429, 'TOO_MANY_TRIES', 'Too many tries. Wait a minute and try again.');
+      }
+      const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+      if (!pin || !safeCompare(pin, store.pinValue)) {
+        recordFailedLogin(ip);
+        return sendError(res, 401, 'BAD_PIN', 'That PIN is not right. Check the host screen and try again.');
+      }
+      loginAttempts.delete(ip);
+      const token = createSession(store.secret, config.sessionTtlMs);
+      res.setHeader('Set-Cookie', cookieHeader('hd_session', token, {
+        maxAge: Math.floor(config.sessionTtlMs / 1000),
+        secure: Boolean(req.socket.encrypted),
+      }));
+      res.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/room', async (req, res, next) => {
+    try {
+      const auth = authFromRequest(req);
+      const isHost = auth?.role === 'host';
+      const storage = store.storage();
+      if (!auth) {
+        return res.json({
+          authenticated: false,
+          host: false,
+          needsPin: true,
+          limits: { maxFileBytes: storage.maxFileBytes, maxStorageBytes: storage.limitBytes },
+        });
+      }
+      const payload = {
+        authenticated: true,
+        host: isHost,
+        needsPin: false,
+        storage,
+        online: sseClients.size,
+        limits: { maxFileBytes: storage.maxFileBytes, maxStorageBytes: storage.limitBytes },
+      };
+      if (isHost) {
+        const port = getPort();
+        const lanUrls = getLanUrls(port);
+        const base = lanUrls[0] || `http://localhost:${port}`;
+        const pin = store.pinValue;
+        const joinUrl = `${base}/#pin=${encodeURIComponent(pin)}`;
+        const qrDataUrl = await QRCode.toDataURL(joinUrl, {
+          margin: 1,
+          width: 280,
+          errorCorrectionLevel: 'M',
+        });
+        payload.pin = pin;
+        payload.joinUrl = joinUrl;
+        payload.lanUrls = lanUrls;
+        payload.qrDataUrl = qrDataUrl;
+      }
+      res.json(payload);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/files', requireAuth, (req, res) => {
+    res.json({ files: store.list().map(publicFile), storage: store.storage() });
+  });
+
+  app.post('/api/files', requireAuth, async (req, res, next) => {
+    const id = crypto.randomUUID();
+    const tmpPath = store.tmpPath(id);
+    const finalPath = store.filePath(id);
+    let reserved = 0;
+    let bytes = 0;
+    let renamed = false;
+
+    try {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType && !contentType.startsWith('application/octet-stream')) {
+        return sendError(res, 415, 'BAD_CONTENT_TYPE', 'Upload with the file bytes as the request body.');
+      }
+      const rawName = req.headers['x-file-name'];
+      if (typeof rawName !== 'string' || rawName.length === 0 || rawName.length > 2048) {
+        return sendError(res, 400, 'BAD_FILENAME', 'A file name is required.');
+      }
+      let decodedName = '';
+      try {
+        decodedName = decodeURIComponent(rawName);
+      } catch {
+        return sendError(res, 400, 'BAD_FILENAME', 'That file name could not be read.');
+      }
+      const name = sanitizeFilename(decodedName);
+      const mime = sanitizeMime(req.headers['x-file-type']);
+      const maxFileBytes = store.storage().maxFileBytes;
+      const declaredLength = Number(req.headers['content-length']);
+      if (Number.isFinite(declaredLength) && declaredLength > maxFileBytes) {
+        return sendError(res, 413, 'FILE_TOO_LARGE', 'That file is bigger than the per-file limit.');
+      }
+      if (Number.isFinite(declaredLength) && declaredLength > store.availableBytes()) {
+        return sendError(res, 413, 'STORAGE_FULL', 'The house drop does not have enough room for that file.');
+      }
+
+      const writeStream = fs.createWriteStream(tmpPath, { flags: 'wx', mode: 0o600 });
+      const limiter = new Transform({
+        transform(chunk, _encoding, callback) {
+          try {
+            if (bytes + chunk.length > maxFileBytes) {
+              throw new HttpError(413, 'FILE_TOO_LARGE', 'That file is bigger than the per-file limit.');
+            }
+            store.reserve(chunk.length);
+            reserved += chunk.length;
+            bytes += chunk.length;
+            callback(null, chunk);
+          } catch (error) {
+            callback(error);
+          }
+        },
+      });
+
+      try {
+        await pipeline(req, limiter, writeStream);
+      } catch (error) {
+        if (reserved > 0) {
+          try {
+            store.cancel(reserved);
+          } catch {
+            // The quota error already explains the failed upload.
+          }
+          reserved = 0;
+        }
+        await fsp.rm(tmpPath, { force: true }).catch(() => {});
+        if (error instanceof HttpError) return sendError(res, error.status, error.code, error.message);
+        if (error instanceof RoomError) {
+          const status = error.code === 'STORAGE_FULL' ? 413 : 400;
+          return sendError(res, status, error.code, error.message);
+        }
+        if (error.code === 'ECONNRESET' || error.code === 'ERR_STREAM_PREMATURE_CLOSE') {
+          return sendError(res, 400, 'UPLOAD_INTERRUPTED', 'The upload was interrupted. Try again.');
+        }
+        return next(error);
+      }
+
+      await fsp.rename(tmpPath, finalPath);
+      renamed = true;
+      const file = {
+        id,
+        name,
+        size: bytes,
+        mime,
+        uploadedAt: new Date().toISOString(),
+      };
+      await store.commit(file);
+      reserved = 0;
+      const payload = publicFile(file);
+      broadcast({ type: 'file-added', file: payload, storage: store.storage() });
+      return res.status(201).json({ file: payload, storage: store.storage() });
+    } catch (error) {
+      if (reserved > 0) {
+        try {
+          store.cancel(reserved);
+        } catch {
+          // Ignore cleanup errors; the upload failed.
+        }
+        reserved = 0;
+      }
+      await fsp.rm(tmpPath, { force: true }).catch(() => {});
+      if (renamed) await fsp.rm(finalPath, { force: true }).catch(() => {});
+      if (res.headersSent || res.writableEnded) return;
+      if (error instanceof HttpError) return sendError(res, error.status, error.code, error.message);
+      if (error instanceof RoomError) {
+        const status = error.code === 'STORAGE_FULL' ? 413 : error.code === 'NOT_FOUND' ? 404 : 400;
+        return sendError(res, status, error.code, error.message);
+      }
+      return next(error);
+    }
+  });
+
+  app.delete('/api/files/:id', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const file = store.getFile(id);
+      if (!file) return sendError(res, 404, 'NOT_FOUND', 'That file is already gone.');
+      await store.remove(id);
+      const storage = store.storage();
+      broadcast({ type: 'file-removed', id, storage });
+      res.json({ ok: true, storage });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/files/:id/download', requireAuth, async (req, res, next) => {
+    try {
+      const file = store.getFile(String(req.params.id));
+      if (!file) return sendError(res, 404, 'NOT_FOUND', 'That file is not on the board.');
+      const filePath = store.filePath(file.id);
+      let stat;
+      try {
+        stat = await fsp.stat(filePath);
+      } catch {
+        return sendError(res, 404, 'NOT_FOUND', 'That file is missing from the board.');
+      }
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Disposition', contentDisposition(file.name, 'attachment'));
+      res.setHeader('Cache-Control', 'no-store');
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', (error) => {
+        if (!res.headersSent) next(error);
+        else res.destroy(error);
+      });
+      stream.pipe(res);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/files/:id/preview', requireAuth, async (req, res, next) => {
+    try {
+      const file = store.getFile(String(req.params.id));
+      if (!file) return sendError(res, 404, 'NOT_FOUND', 'That file is not on the board.');
+      const info = previewInfo(file.name);
+      if (!info) return sendError(res, 415, 'PREVIEW_UNSUPPORTED', 'No preview for this file type.');
+      const filePath = store.filePath(file.id);
+      if (info.kind === 'image') {
+        let stat;
+        try {
+          stat = await fsp.stat(filePath);
+        } catch {
+          return sendError(res, 404, 'NOT_FOUND', 'That file is missing from the board.');
+        }
+        res.setHeader('Content-Type', info.contentType);
+        res.setHeader('Content-Length', String(stat.size));
+        res.setHeader('Content-Disposition', contentDisposition(file.name, 'inline'));
+        res.setHeader('Cache-Control', 'no-store');
+        const stream = fs.createReadStream(filePath);
+        stream.on('error', (error) => {
+          if (!res.headersSent) next(error);
+          else res.destroy(error);
+        });
+        stream.pipe(res);
+        return;
+      }
+      const handle = await fsp.open(filePath, 'r');
+      try {
+        const length = Math.min(file.size, config.previewTextBytes);
+        const buffer = Buffer.alloc(length);
+        const { bytesRead } = await handle.read(buffer, 0, length, 0);
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Content-Disposition', contentDisposition(file.name, 'inline'));
+        res.setHeader('Cache-Control', 'no-store');
+        if (file.size > bytesRead) res.setHeader('X-Preview-Truncated', '1');
+        res.send(buffer.subarray(0, bytesRead).toString('utf8'));
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') return sendError(res, 404, 'NOT_FOUND', 'That file is missing from the board.');
+      next(error);
+    }
+  });
+
+  app.get('/api/events', requireAuth, (req, res) => {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    sseClients.add(res);
+    res.write(`data: ${JSON.stringify({ type: 'hello', online: sseClients.size, storage: store.storage() })}\n\n`);
+    broadcast({ type: 'presence', online: sseClients.size });
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        // The close handler cleans up.
+      }
+    }, 20000);
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      if (!sseClients.has(res)) return;
+      sseClients.delete(res);
+      broadcast({ type: 'presence', online: sseClients.size });
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+  });
+
+  app.use('/api', (req, res) => {
+    sendError(res, 404, 'NOT_FOUND', 'API route not found.');
+  });
+
+  let hasDist = false;
+  try {
+    await fsp.access(path.join(config.distDir, 'index.html'));
+    hasDist = true;
+  } catch {
+    hasDist = false;
+  }
+
+  if (hasDist) {
+    app.use(express.static(config.distDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(config.distDir, 'index.html'));
+    });
+  } else {
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.status(503).type('text/plain').send('HouseDrop is not built yet. Run: npm run build');
+    });
+  }
+
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error?.type === 'entity.too.large') {
+      return sendError(res, 413, 'TOO_LARGE', 'That request is too large.');
+    }
+    if (error instanceof SyntaxError && error.status === 400) {
+      return sendError(res, 400, 'BAD_REQUEST', 'That request was not valid JSON.');
+    }
+    if (error instanceof HttpError) {
+      return sendError(res, error.status, error.code, error.message);
+    }
+    if (error instanceof RoomError) {
+      const status = error.code === 'STORAGE_FULL' ? 413 : error.code === 'NOT_FOUND' ? 404 : 400;
+      return sendError(res, status, error.code, error.message);
+    }
+    console.error('[housedrop] unhandled error:', error?.message || error);
+    return sendError(res, 500, 'INTERNAL', 'Something went wrong on the server.');
+  });
+
+  server = http.createServer(app);
+  server.requestTimeout = config.requestTimeoutMs;
+  server.headersTimeout = Math.min(65 * 1000, config.requestTimeoutMs);
+
+  async function start() {
+    if (server.listening) {
+      return { port: getPort(), host: config.host, lanUrls: getLanUrls(getPort()) };
+    }
+    await new Promise((resolve, reject) => {
+      const onError = (error) => reject(error);
+      server.once('error', onError);
+      server.listen(config.port, config.host, () => {
+        server.off('error', onError);
+        resolve();
+      });
+    });
+    actualPort = getPort();
+    return { port: actualPort, host: config.host, lanUrls: getLanUrls(actualPort) };
+  }
+
+  async function close() {
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch {
+        // Already closed.
+      }
+    }
+    sseClients.clear();
+    if (!server.listening) return;
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    });
+  }
+
+  return {
+    app,
+    server,
+    store,
+    config,
+    start,
+    close,
+    get port() {
+      return actualPort;
+    },
+    get reservedBytes() {
+      return store.reservedBytes;
+    },
+    get usedBytes() {
+      return usedBytes(store.room);
+    },
+  };
+}
