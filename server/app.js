@@ -65,16 +65,20 @@ function publicFile(file) {
   };
 }
 
-function getLanUrls(port) {
-  const urls = [];
-  for (const addresses of Object.values(os.networkInterfaces())) {
-    for (const info of addresses || []) {
+function getLanAddresses() {
+  const addresses = [];
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const info of entries || []) {
       if (info.family !== 'IPv4' || info.internal) continue;
       if (info.address.startsWith('169.254.')) continue;
-      urls.push(`http://${info.address}:${port}`);
+      addresses.push(info.address);
     }
   }
-  return [...new Set(urls)];
+  return [...new Set(addresses)];
+}
+
+function getLanUrls(port) {
+  return getLanAddresses().map((address) => `http://${address}:${port}`);
 }
 
 function requestAddress(req) {
@@ -97,6 +101,7 @@ export async function createHouseDropServer(overrides = {}) {
   app.disable('x-powered-by');
 
   let server = null;
+  const extraServers = [];
   let actualPort = config.port;
   const sseClients = new Set();
   const loginAttempts = new Map();
@@ -642,23 +647,50 @@ export async function createHouseDropServer(overrides = {}) {
     return sendError(res, 500, 'INTERNAL', 'Something went wrong on the server.');
   });
 
-  server = http.createServer(app);
-  server.requestTimeout = config.requestTimeoutMs;
-  server.headersTimeout = Math.min(65 * 1000, config.requestTimeoutMs);
+  function makeServer() {
+    const next = http.createServer(app);
+    next.requestTimeout = config.requestTimeoutMs;
+    next.headersTimeout = Math.min(65 * 1000, config.requestTimeoutMs);
+    return next;
+  }
+
+  function listenOn(target, port, host) {
+    return new Promise((resolve, reject) => {
+      const onError = (error) => reject(error);
+      target.once('error', onError);
+      target.listen(port, host, () => {
+        target.off('error', onError);
+        resolve();
+      });
+    });
+  }
+
+  server = makeServer();
 
   async function start() {
     if (server.listening) {
       return { port: getPort(), host: config.host, lanUrls: getLanUrls(getPort()) };
     }
-    await new Promise((resolve, reject) => {
-      const onError = (error) => reject(error);
-      server.once('error', onError);
-      server.listen(config.port, config.host, () => {
-        server.off('error', onError);
-        resolve();
-      });
-    });
-    actualPort = getPort();
+    if (config.host === '0.0.0.0' || config.host === 'auto') {
+      await listenOn(server, config.port, '127.0.0.1');
+      actualPort = getPort();
+      try {
+        for (const address of getLanAddresses()) {
+          const extra = makeServer();
+          await listenOn(extra, actualPort, address);
+          extraServers.push(extra);
+        }
+      } catch (error) {
+        for (const extra of extraServers.splice(0)) {
+          await new Promise((resolve) => extra.close(() => resolve()));
+        }
+        await new Promise((resolve) => server.close(() => resolve()));
+        throw error;
+      }
+    } else {
+      await listenOn(server, config.port, config.host);
+      actualPort = getPort();
+    }
     return { port: actualPort, host: config.host, lanUrls: getLanUrls(actualPort) };
   }
 
@@ -672,11 +704,12 @@ export async function createHouseDropServer(overrides = {}) {
       }
     }
     sseClients.clear();
-    if (!server.listening) return;
-    await new Promise((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections?.();
-    });
+    const listeners = [server, ...extraServers.splice(0)].filter((item) => item.listening);
+    if (!listeners.length) return;
+    await Promise.all(listeners.map((item) => new Promise((resolve) => {
+      item.close(() => resolve());
+      item.closeAllConnections?.();
+    })));
   }
 
   return {

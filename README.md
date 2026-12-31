@@ -48,7 +48,7 @@ Copy `.env.example` to `.env` if you want to change defaults. The server reads `
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port. |
-| `HOST` | `0.0.0.0` | Bind address. Use `127.0.0.1` to restrict to the host only. |
+| `HOST` | `0.0.0.0` | Auto-binds explicit loopback (`127.0.0.1`) plus current LAN IPv4 addresses; `0.0.0.0` and `auto` both mean this explicit multi-bind, never a wildcard all-interface listener. Use `127.0.0.1` to restrict to the host only. |
 | `DATA_DIR` | `./data` | Folder for files, metadata and settings. |
 | `MAX_FILE_MB` | `1024` | Maximum size of one upload in MB. |
 | `MAX_STORAGE_MB` | `10240` | Maximum total bytes of files plus in-flight reservations. |
@@ -68,7 +68,7 @@ PORT=8080 MAX_FILE_MB=200 MAX_STORAGE_MB=2000 npm start
 
 HouseDrop is designed for a trusted home network, not for internet exposure.
 
-- **LAN-only by default.** The UI and API make no external network calls, load no CDNs or remote fonts, and send files nowhere except the local server. Bind to `127.0.0.1` if you only want the host machine.
+- **LAN-only by default.** The UI and API make no external network calls, load no CDNs or remote fonts, and send files nowhere except the local server. The server binds explicit loopback and current LAN IPv4 addresses (no wildcard all-interface listener); set `HOST=127.0.0.1` if you only want the host machine.
 - **Join gate.** Guests need the room PIN to get a signed, HttpOnly, SameSite=Lax session cookie. Session tokens are HMAC-signed with a secret kept in `data/settings.json`; forged, tampered and expired tokens are rejected.
 - **Host access.** Only a loopback connection whose `Host` is `localhost`, `127.0.0.1` or `::1` is treated as the host. A remote device cannot become host by sending a header.
 - **Mutation checks.** Every POST and DELETE requires the `X-HouseDrop: 1` header, rejects cross-site fetch metadata, and checks that an Origin header (when present) matches the request host.
