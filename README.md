@@ -109,7 +109,7 @@ npm test
 
 The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs host access, upload/download byte equality (including SHA-256), zero-byte and binary files, quota and oversize refusals, restart persistence, path-traversal refusals, cross-origin and missing-header mutation blocks, safe previews/download headers, and two-client SSE updates.
 
-The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `node verify/check.mjs` to re-check it.
+The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model and the sampled session-token checks.
 
 ## Project layout
 

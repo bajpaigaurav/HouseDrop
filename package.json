@@ -12,7 +12,7 @@
     "prestart": "npm run build",
     "start": "node server/index.js",
     "test": "node --test",
-    "verify": "node verify/check.mjs",
+    "verify": "node verify/check.mjs && node verify/session-check.mjs",
     "check": "npm run build && node --test && npm run verify"
   },
   "dependencies": {
