@@ -233,7 +233,7 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
   );
 }
 
-function FileCard({ file, onPreview, onDelete, previewsEnabled }) {
+function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
   const kind = fileKind(file);
   const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 1.25;
   const hasPreview = previewsEnabled && Boolean(file.previewUrl);
@@ -246,7 +246,7 @@ function FileCard({ file, onPreview, onDelete, previewsEnabled }) {
     </div>
   );
   return (
-    <article className="file-card sticker-card" style={{ '--tilt': `${tilt}deg` }}>
+    <article className={`file-card sticker-card${isNew ? ' is-new' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
       {hasPreview ? (
         <button type="button" className="file-peek" onClick={() => onPreview(file)} aria-label={`Preview ${file.name}`}>
           {previewContent}
@@ -284,6 +284,7 @@ function EmptyBoard() {
     <div className="empty-board">
       <div className="empty-sticker" aria-hidden="true"><LogoMark size={72} /></div>
       <div>
+        <p className="eyebrow">NOTHING PINNED YET</p>
         <h2>The board is empty.</h2>
         <p>Drop the first file above. It appears here and on every other screen the second it lands.</p>
       </div>
@@ -353,9 +354,11 @@ export default function App() {
   const [confirmFile, setConfirmFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [freshId, setFreshId] = useState(null);
   const localUploadIds = useRef(new Set());
   const localDeleteIds = useRef(new Set());
   const toastTimers = useRef(new Map());
+  const freshTimer = useRef(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -372,9 +375,16 @@ export default function App() {
     toastTimers.current.set(id, timer);
   }, []);
 
+  const markFresh = useCallback((id) => {
+    setFreshId(id);
+    if (freshTimer.current) window.clearTimeout(freshTimer.current);
+    freshTimer.current = window.setTimeout(() => setFreshId(null), 2600);
+  }, []);
+
   useEffect(() => () => {
     for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
     toastTimers.current.clear();
+    if (freshTimer.current) window.clearTimeout(freshTimer.current);
   }, []);
 
   const enterRoom = useCallback(async (roomData) => {
@@ -446,6 +456,7 @@ export default function App() {
       if (payload.type === 'file-added' && payload.file) {
         setFiles((current) => [payload.file, ...current.filter((file) => file.id !== payload.file.id)]);
         setRoom((current) => current ? { ...current, storage: payload.storage || current.storage } : current);
+        markFresh(payload.file.id);
       }
       if (payload.type === 'file-removed' && payload.id) {
         setFiles((current) => {
@@ -461,7 +472,7 @@ export default function App() {
       // EventSource retries on its own. Keep the board usable.
     };
     return () => source.close();
-  }, [status, addToast]);
+  }, [status, addToast, markFresh]);
 
   async function handleJoin(event) {
     event.preventDefault();
@@ -543,6 +554,7 @@ export default function App() {
           window.setTimeout(() => localUploadIds.current.delete(result.file.id), 6000);
           setFiles((current) => [result.file, ...current.filter((item) => item.id !== result.file.id)]);
           setRoom((current) => current ? { ...current, storage: result.storage || current.storage } : current);
+          markFresh(result.file.id);
           addToast(`Added ${result.file.name}`);
         }
         setUploads((current) => current.map((upload) => upload.id === uploadId ? { ...upload, progress: 100, state: 'done' } : upload));
@@ -636,7 +648,7 @@ export default function App() {
               {files.length ? (
                 <div className="file-grid">
                   {files.map((file) => (
-                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} />
+                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} isNew={file.id === freshId} />
                   ))}
                 </div>
               ) : (

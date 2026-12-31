@@ -348,10 +348,33 @@ svg {
 }
 
 .gate-card {
+  position: relative;
   width: min(580px, 100%);
   padding: clamp(24px, 5vw, 48px);
   text-align: center;
   transform: rotate(-0.5deg);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  animation: gate-in 280ms var(--ease-snap) backwards;
+}
+
+.gate-card::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  z-index: 1;
+  width: 78px;
+  height: 20px;
+  background: var(--sun);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--shadow);
+  transform: translateX(-50%) rotate(-3deg);
+}
+
+@keyframes gate-in {
+  0% { opacity: 0; transform: translateY(12px) rotate(-0.5deg) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) rotate(-0.5deg) scale(1); }
 }
 
 .gate-art {
@@ -485,6 +508,12 @@ svg {
   padding: 36px 46px;
   font-weight: 800;
   transform: rotate(-0.6deg);
+  animation: splash-in 260ms var(--ease-snap) backwards;
+}
+
+@keyframes splash-in {
+  0% { opacity: 0; transform: translateY(10px) rotate(-0.6deg) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) rotate(-0.6deg) scale(1); }
 }
 
 .splash-card p {
@@ -800,6 +829,7 @@ svg {
 }
 
 .file-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -808,6 +838,35 @@ svg {
   transform: rotate(var(--tilt, 0deg));
   animation: card-slap 240ms var(--ease-snap) backwards;
   transition: transform 180ms var(--ease-snap), box-shadow 180ms var(--ease-snap);
+}
+
+.file-card.is-new::after {
+  content: "POP!";
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  padding: 2px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--sun);
+  color: var(--on-sun);
+  box-shadow: 2px 2px 0 var(--shadow);
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transform-origin: center;
+  animation: pop-mark 2600ms var(--ease-snap) both;
+}
+
+@keyframes pop-mark {
+  0% { opacity: 0; transform: rotate(8deg) scale(0.4); }
+  12% { opacity: 1; transform: rotate(6deg) scale(1.16); }
+  22% { transform: rotate(6deg) scale(1); }
+  78% { opacity: 1; transform: rotate(6deg) scale(1); }
+  100% { opacity: 0; transform: rotate(6deg) scale(1); }
 }
 
 .file-card:hover {
@@ -958,6 +1017,12 @@ button.file-peek {
   border: var(--border-w) dashed var(--ink);
   border-radius: var(--radius);
   background: var(--panel);
+  animation: empty-in 280ms var(--ease-snap) backwards;
+}
+
+@keyframes empty-in {
+  0% { opacity: 0; transform: translateY(8px) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .empty-sticker {
@@ -1156,9 +1221,27 @@ dialog.preview-modal {
   width: min(760px, calc(100vw - 24px));
 }
 
+dialog.modal[open] {
+  animation: modal-in 180ms var(--ease-snap) backwards;
+}
+
+dialog.modal[open]::backdrop {
+  animation: backdrop-in 180ms var(--ease-snap) backwards;
+}
+
 dialog.modal::backdrop {
   background: rgba(15, 12, 24, 0.62);
   backdrop-filter: blur(2px);
+}
+
+@keyframes modal-in {
+  0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes backdrop-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
 .modal-card {
