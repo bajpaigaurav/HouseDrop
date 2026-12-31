@@ -15,18 +15,21 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class RoomStore {
-  constructor({ dataDir, maxStorageBytes, maxFileBytes, pin = null, sessionSecret = null }) {
+  constructor({ dataDir, maxStorageBytes, maxFileBytes, pin = null, sessionSecret = null, undoWindowMs = 8000 }) {
     this.dataDir = dataDir;
     this.filesDir = path.join(dataDir, 'files');
     this.tmpDir = path.join(dataDir, 'tmp');
+    this.trashDir = path.join(dataDir, 'trash');
     this.statePath = path.join(dataDir, 'state.json');
     this.settingsPath = path.join(dataDir, 'settings.json');
     this.maxStorageBytes = maxStorageBytes;
     this.maxFileBytes = maxFileBytes;
     this.pinOverride = pin;
     this.secretOverride = sessionSecret;
+    this.undoWindowMs = undoWindowMs;
     this.pinValue = null;
     this.secret = null;
+    this.trash = new Map();
     this.room = createRoom(maxStorageBytes);
     this.persistQueue = Promise.resolve();
   }
@@ -35,6 +38,8 @@ export class RoomStore {
     await fs.mkdir(this.filesDir, { recursive: true });
     await fs.rm(this.tmpDir, { recursive: true, force: true });
     await fs.mkdir(this.tmpDir, { recursive: true });
+    await fs.rm(this.trashDir, { recursive: true, force: true });
+    await fs.mkdir(this.trashDir, { recursive: true });
     await this.loadSettings();
     await this.loadState();
   }
@@ -152,15 +157,72 @@ export class RoomStore {
   async remove(id) {
     const file = this.getFile(id);
     if (!file) throw new RoomError('NOT_FOUND', 'That file is not on the board.');
-    await fs.rm(this.filePath(id), { force: true });
+    const source = this.filePath(id);
+    const trashed = path.join(this.trashDir, id);
+    await fs.rename(source, trashed);
     const previous = this.room;
     this.room = removeFileFromRoom(previous, id);
     try {
       await this.persist();
     } catch (error) {
       this.room = previous;
+      await fs.rename(trashed, source).catch(() => {});
       throw error;
     }
+    this.scheduleTrash(id, file, trashed);
+    return file;
+  }
+
+  scheduleTrash(id, file, trashed) {
+    const existing = this.trash.get(id);
+    if (existing?.timer) clearTimeout(existing.timer);
+    const timer = setTimeout(() => {
+      this.purgeTrash(id);
+    }, this.undoWindowMs);
+    timer.unref?.();
+    this.trash.set(id, {
+      file,
+      path: trashed,
+      expiresAt: Date.now() + this.undoWindowMs,
+      timer,
+    });
+  }
+
+  purgeTrash(id) {
+    const entry = this.trash.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.trash.delete(id);
+    fs.rm(entry.path, { force: true }).catch(() => {});
+  }
+
+  async restore(id) {
+    const entry = this.trash.get(id);
+    if (!entry) throw new RoomError('NOT_FOUND', 'That file is no longer available to restore.');
+    if (Date.now() > entry.expiresAt) {
+      this.purgeTrash(id);
+      throw new RoomError('NOT_FOUND', 'That file is no longer available to restore.');
+    }
+    const previous = this.room;
+    const nextRoom = commitUpload(reserveUpload(previous, entry.file.size), entry.file);
+    const destination = this.filePath(id);
+    try {
+      await fs.rename(entry.path, destination);
+      this.room = nextRoom;
+      await this.persist();
+    } catch (error) {
+      this.room = previous;
+      await fs.rename(destination, entry.path).catch(() => {});
+      throw error;
+    }
+    clearTimeout(entry.timer);
+    this.trash.delete(id);
+    return entry.file;
+  }
+
+  close() {
+    for (const entry of this.trash.values()) clearTimeout(entry.timer);
+    this.trash.clear();
   }
 
   getFile(id) {

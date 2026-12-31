@@ -89,6 +89,7 @@ export async function createHouseDropServer(overrides = {}) {
     maxFileBytes: config.maxFileBytes,
     pin: config.pin,
     sessionSecret: config.sessionSecret,
+    undoWindowMs: config.undoWindowMs,
   });
   await store.init();
 
@@ -424,8 +425,25 @@ export async function createHouseDropServer(overrides = {}) {
       await store.remove(id);
       const storage = store.storage();
       broadcast({ type: 'file-removed', id, storage });
-      res.json({ ok: true, storage });
+      res.json({ ok: true, storage, undoWindowMs: config.undoWindowMs });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/files/:id/restore', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const file = await store.restore(id);
+      const payload = publicFile(file);
+      const storage = store.storage();
+      broadcast({ type: 'file-added', file: payload, storage });
+      res.json({ file: payload, storage });
+    } catch (error) {
+      if (error instanceof RoomError) {
+        const status = error.code === 'STORAGE_FULL' ? 413 : 404;
+        return sendError(res, status, error.code, error.message);
+      }
       next(error);
     }
   });
@@ -607,6 +625,7 @@ export async function createHouseDropServer(overrides = {}) {
   }
 
   async function close() {
+    store.close();
     for (const client of sseClients) {
       try {
         client.end();

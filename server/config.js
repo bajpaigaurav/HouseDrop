@@ -35,6 +35,7 @@ export function readConfig(overrides = {}) {
   const maxSseClients = overrides.maxSseClients ?? positiveInt(env.MAX_SSE_CLIENTS ?? 64, 'MAX_SSE_CLIENTS');
   const uploadLimit = overrides.uploadLimit ?? positiveInt(env.UPLOAD_LIMIT ?? 30, 'UPLOAD_LIMIT');
   const uploadWindowMs = overrides.uploadWindowMs ?? 60 * 1000;
+  const undoWindowMs = overrides.undoWindowMs ?? 8000;
   const previewTextBytes = overrides.previewTextBytes ?? 128 * 1024;
   const requestTimeoutMs = overrides.requestTimeoutMs ?? 30 * 60 * 1000;
   return {
@@ -50,6 +51,7 @@ export function readConfig(overrides = {}) {
     maxSseClients,
     uploadLimit,
     uploadWindowMs,
+    undoWindowMs,
     previewTextBytes,
     requestTimeoutMs,
     loginLimit: overrides.loginLimit ?? 10,

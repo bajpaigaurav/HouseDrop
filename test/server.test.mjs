@@ -266,6 +266,25 @@ test('host uploads, downloads byte-for-byte, and deletes a file', async () => {
   });
 });
 
+test('deleting a file can be undone within the undo window', async () => {
+  await withServer({ undoWindowMs: 5000 }, async ({ base }) => {
+    const { response, data } = await upload(base, 'undo.txt', 'undo me');
+    assert.equal(response.status, 201);
+    const deleted = await fetch(`${base}/api/files/${data.file.id}`, { method: 'DELETE', headers: mutationHeaders() });
+    assert.equal(deleted.status, 200);
+    const deletedData = await deleted.json();
+    assert.equal(deletedData.undoWindowMs, 5000);
+    assert.equal((await (await fetch(`${base}/api/files`)).json()).files.length, 0);
+    const restored = await fetch(`${base}/api/files/${data.file.id}/restore`, { method: 'POST', headers: mutationHeaders() });
+    assert.equal(restored.status, 200);
+    const restoredData = await restored.json();
+    assert.equal(restoredData.file.name, 'undo.txt');
+    assert.equal(await (await fetch(`${base}${restoredData.file.downloadUrl}`)).text(), 'undo me');
+    const again = await fetch(`${base}/api/files/${data.file.id}/restore`, { method: 'POST', headers: mutationHeaders() });
+    assert.equal(again.status, 404);
+  });
+});
+
 test('mutations require the HouseDrop header and same-origin, and path tricks are refused', async () => {
   await withServer({}, async ({ base }) => {
     const id = '00000000-0000-4000-8000-000000000000';

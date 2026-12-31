@@ -72,7 +72,7 @@ function clearPinHash() {
   }
 }
 
-function Header({ room, themeToggle }) {
+function Header({ room, themeToggle, connection }) {
   return (
     <header className="site-header">
       <div className="brand-lockup">
@@ -84,9 +84,13 @@ function Header({ room, themeToggle }) {
       </div>
       <div className="header-tools">
         {room?.authenticated ? (
-          <span className="pill pill-live">
-            <span className="live-dot" aria-hidden="true" />
-            {room.online > 1 ? `${room.online} open` : 'you are here'}
+          <span className={`pill ${connection === 'live' ? 'pill-live' : 'pill-reconnecting'}`} role="status">
+            <span className={`live-dot${connection === 'live' ? '' : ' is-reconnecting'}`} aria-hidden="true" />
+            {connection === 'live'
+              ? (room.online > 1 ? `${room.online} open` : 'you are here')
+              : connection === 'reconnecting'
+                ? 'reconnecting...'
+                : 'connecting live...'}
           </span>
         ) : null}
         <span className="pill pill-quiet">
@@ -112,37 +116,47 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
         <p className="eyebrow">YOU ARE ON THE HOUSE WI-FI</p>
         <h1>Come into the house drop.</h1>
         <p className="lede">Ask the host for the PIN, or scan the QR on their screen. No account. No cloud. Just this house.</p>
-        <form className="join-form" onSubmit={onSubmit}>
-          <label htmlFor="room-pin">House PIN</label>
-          <div className="pin-row">
-            <input
-              id="room-pin"
-              className="pin-input"
-              value={pin}
-              onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, MAX_PIN))}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="6 digits"
-              maxLength={MAX_PIN}
-              autoFocus
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? 'pin-error' : undefined}
-            />
-            <button type="submit" className="btn btn-primary" disabled={busy || !pin}>
-              {busy ? 'Checking...' : 'Join'}
-            </button>
+        {busy ? (
+          <div className="join-loading" role="status" aria-live="polite">
+            <span className="join-spinner" aria-hidden="true" />
+            <p>Joining the house drop...</p>
+            <span className="fine-print">Checking the PIN and opening the board.</span>
           </div>
-          {error ? (
-            <p id="pin-error" className="form-error" role="alert">
-              <IconAlert width="18" height="18" />
-              {error}
+        ) : (
+          <>
+            <form className="join-form" onSubmit={onSubmit}>
+              <label htmlFor="room-pin">House PIN</label>
+              <div className="pin-row">
+                <input
+                  id="room-pin"
+                  className="pin-input"
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, MAX_PIN))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="6 digits"
+                  maxLength={MAX_PIN}
+                  autoFocus
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'pin-error' : undefined}
+                />
+                <button type="submit" className="btn btn-primary" disabled={busy || !pin}>
+                  Join
+                </button>
+              </div>
+              {error ? (
+                <p id="pin-error" className="form-error" role="alert">
+                  <IconAlert width="18" height="18" />
+                  {error}
+                </p>
+              ) : null}
+            </form>
+            <p className="fine-print">
+              <IconLock width="16" height="16" />
+              This room is only on your Wi-Fi network. Anyone with the PIN can add, download, or remove files.
             </p>
-          ) : null}
-        </form>
-        <p className="fine-print">
-          <IconLock width="16" height="16" />
-          This room is only on your Wi-Fi network. Anyone with the PIN can add, download, or remove files.
-        </p>
+          </>
+        )}
       </div>
     </section>
   );
@@ -314,7 +328,7 @@ function ConfirmDialog({ file, onCancel, onConfirm }) {
           <p className="eyebrow">REMOVE FROM THE BOARD</p>
           <h2 id="confirm-title">Delete this file?</h2>
           <p className="modal-file-name">{file.name}</p>
-          <p className="modal-copy">This removes the file for everyone on the house Wi-Fi. It cannot be undone.</p>
+          <p className="modal-copy">This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.</p>
           <div className="modal-actions">
             <button type="button" className="btn" onClick={onCancel}>Keep it</button>
             <button type="button" className="btn btn-danger" onClick={() => onConfirm(file)}>Delete file</button>
@@ -325,13 +339,25 @@ function ConfirmDialog({ file, onCancel, onConfirm }) {
   );
 }
 
-function ToastStack({ toasts }) {
+function ToastStack({ toasts, onDismiss }) {
   return (
     <div className="toast-stack" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast toast-${toast.tone}`}>
           {toast.tone === 'error' ? <IconAlert width="18" height="18" /> : <IconCheck width="18" height="18" />}
           <span>{toast.message}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                toast.action.onClick();
+                onDismiss(toast.id);
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
         </div>
       ))}
     </div>
@@ -349,6 +375,7 @@ export default function App() {
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [joining, setJoining] = useState(false);
+  const [connection, setConnection] = useState('connecting');
   const [uploads, setUploads] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [confirmFile, setConfirmFile] = useState(null);
@@ -364,14 +391,24 @@ export default function App() {
     try { localStorage.setItem('hd-theme', theme); } catch { /* local state still works */ }
   }, [theme]);
 
-  const addToast = useCallback((message, tone = 'ok') => {
+  const addToast = useCallback((message, tone = 'ok', options = {}) => {
     const id = uid();
-    setToasts((current) => [...current, { id, message, tone }]);
+    const { duration = 4200, action = null } = options;
+    setToasts((current) => [...current, { id, message, tone, action }]);
     const timer = window.setTimeout(() => {
       setToasts((current) => current.filter((toast) => toast.id !== id));
       toastTimers.current.delete(id);
-    }, 4200);
+    }, duration);
     toastTimers.current.set(id, timer);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimers.current.get(id);
+    if (timer) {
+      window.clearTimeout(timer);
+      toastTimers.current.delete(id);
+    }
+    setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
   const markFresh = useCallback((id) => {
@@ -446,7 +483,9 @@ export default function App() {
   useEffect(() => {
     if (status !== 'ready') return undefined;
     let cancelled = false;
+    setConnection('connecting');
     const source = new EventSource('/api/events');
+    source.onopen = () => setConnection('live');
     const refreshFiles = () => {
       fetch('/api/files', { credentials: 'same-origin' })
         .then((response) => response.ok ? response.json() : null)
@@ -463,6 +502,7 @@ export default function App() {
       let payload;
       try { payload = JSON.parse(event.data); } catch { return; }
       if (payload.type === 'hello') {
+        setConnection('live');
         refreshFiles();
         setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
       } else if (payload.type === 'presence') {
@@ -484,7 +524,7 @@ export default function App() {
     };
     source.onmessage = onMessage;
     source.onerror = () => {
-      // EventSource retries on its own. Keep the board usable.
+      setConnection('reconnecting');
     };
     return () => {
       cancelled = true;
@@ -602,11 +642,38 @@ export default function App() {
       }
       setFiles((current) => current.filter((item) => item.id !== file.id));
       setRoom((current) => current ? { ...current, storage: data.storage || current.storage } : current);
-      addToast(`Deleted ${file.name}`);
+      const undoWindowMs = Number(data.undoWindowMs) || 0;
+      if (undoWindowMs > 0) {
+        addToast(`Deleted ${file.name}`, 'ok', {
+          duration: undoWindowMs + 400,
+          action: { label: 'Undo', onClick: () => handleUndo(file) },
+        });
+      } else {
+        addToast(`Deleted ${file.name}`);
+      }
     } catch (error) {
       addToast(error.message || 'Could not delete that file.', 'error');
     } finally {
       window.setTimeout(() => localDeleteIds.current.delete(file.id), 6000);
+    }
+  }
+
+  async function handleUndo(file) {
+    try {
+      const response = await fetch(`/api/files/${encodeURIComponent(file.id)}/restore`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not restore that file.');
+      const restored = data.file || file;
+      setFiles((current) => [restored, ...current.filter((item) => item.id !== restored.id)]);
+      setRoom((current) => current ? { ...current, storage: data.storage || current.storage } : current);
+      markFresh(restored.id);
+      addToast(`Restored ${restored.name}`);
+    } catch (error) {
+      addToast(error.message || 'Could not restore that file.', 'error');
     }
   }
 
@@ -624,7 +691,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <div className="sun-wash" aria-hidden="true" />
-      <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} />
+      <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} connection={connection} />
 
       {status === 'loading' ? (
         <section className="center-stage">
@@ -708,7 +775,7 @@ export default function App() {
           onDelete={(file) => { setPreviewFile(null); setConfirmFile(file); }}
         />
       ) : null}
-      <ToastStack toasts={toasts} />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

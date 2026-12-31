@@ -32,7 +32,7 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It enters the six-digit PIN, or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
-- Deleting a file removes both its bytes and its metadata, and tells every open screen to remove it.
+- Deleting a file moves it to a temporary trash for 8 seconds so the board can offer Undo, then permanently removes its bytes and metadata; every open screen removes it immediately.
 
 Everything is stored in `data/`:
 - `data/files/<uuid>` - file bytes
