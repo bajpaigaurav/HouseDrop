@@ -32,3 +32,4 @@ ts	id	event	commit	hash	note	result
 2027-01-01T02:49:14Z	waived-src-textshare-jsx	waive	6083fa8		Presentational text composer and card; server enforces text limits and authentication; verified by test/server.test.mjs, browser proof, and 100x shots text-share.	waived
 2027-01-01T02:49:14Z	waived-src-clipboard-js	waive	6083fa8		Browser clipboard fallback with DOM side effects; verified by the browser copy proof in the text-share evidence.	waived
 2027-01-01T02:56:36Z	waived-src-styles-css	waive	6083fa8		Styles for the text composer and text cards; no state logic, verified by 100x shots text-share (0 broken, 0 weak).	waived
+2027-01-01T04:31:30Z	waived-src-settingscard-jsx	waive	8d82b76		Presentational host settings form; server enforces host-only settings, validation and persistence; verified by test/server.test.mjs, browser proof and 100x shots v2.	waived

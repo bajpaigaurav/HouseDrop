@@ -242,6 +242,45 @@ try {
     return 'upload 201, download 200 exact bytes, delete 200 then 404';
   });
 
+  await step('guest settings mutation returns 403 HOST_ONLY', async () => {
+    const response = await guestRequest(port, 'POST', '/api/host/settings', {
+      headers: {
+        'X-HouseDrop': '1',
+        'Content-Type': 'application/json',
+        Origin: `http://${GUEST_HOST}:${port}`,
+        Cookie: cookie,
+      },
+      body: JSON.stringify({ autoDeleteMinutes: 0 }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal(response.json?.error, 'HOST_ONLY');
+    return '403 HOST_ONLY';
+  });
+
+  await step('range download is byte-exact and invalid ranges return 416', async () => {
+    const body = Buffer.from('0123456789');
+    const upload = await uploadAsGuest(port, cookie, 'range-proof.bin', body);
+    assert.equal(upload.status, 201);
+    const fileId = upload.json.file.id;
+    const partial = await guestRequest(port, 'GET', `/api/files/${fileId}/download`, {
+      headers: { Cookie: cookie, Range: 'bytes=2-5' },
+    });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers['content-range'], 'bytes 2-5/10');
+    assert.deepEqual(partial.buffer, body.subarray(2, 6));
+    const invalid = await guestRequest(port, 'GET', `/api/files/${fileId}/download`, {
+      headers: { Cookie: cookie, Range: 'bytes=50-60' },
+    });
+    assert.equal(invalid.status, 416);
+    assert.equal(invalid.headers['content-range'], 'bytes */10');
+    assert.equal(invalid.json?.error, 'RANGE_NOT_SATISFIABLE');
+    const deleted = await guestRequest(port, 'DELETE', `/api/files/${fileId}`, {
+      headers: { 'X-HouseDrop': '1', Cookie: cookie },
+    });
+    assert.equal(deleted.status, 200);
+    return '206 exact bytes, 416 unsatisfiable range';
+  });
+
   await step('two SSE clients receive upload and delete events', async () => {
     streamA = await openSse(`${base}/api/events`);
     streamB = await openSse(`${base}/api/events`);

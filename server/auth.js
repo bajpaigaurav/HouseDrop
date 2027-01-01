@@ -12,8 +12,21 @@ export function generatePin() {
   return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
 }
 
-export function createSession(secret, ttlMs = DEFAULT_TTL_MS, now = Date.now()) {
-  const payload = { exp: now + ttlMs, iat: now, jti: crypto.randomUUID() };
+export function sanitizeDeviceName(input) {
+  const raw = typeof input === 'string' ? input : '';
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>:"|?*\\/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 40) : 'Guest device';
+}
+
+export function createSession(secret, ttlMs = DEFAULT_TTL_MS, now = Date.now(), options = {}) {
+  const device = sanitizeDeviceName(options.device);
+  const deviceId = typeof options.deviceId === 'string' && options.deviceId
+    ? options.deviceId.slice(0, 64)
+    : crypto.randomUUID();
+  const payload = { exp: now + ttlMs, iat: now, jti: crypto.randomUUID(), did: deviceId, dev: device };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
   return `${encoded}.${signature}`;

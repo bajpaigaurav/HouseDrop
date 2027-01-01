@@ -4,6 +4,7 @@ import {
   IconArchive,
   IconAudio,
   IconCheck,
+  IconClock,
   IconDownload,
   IconEye,
   IconFile,
@@ -22,7 +23,8 @@ import { features } from './features.js';
 import { copyText } from './clipboard.js';
 import { getFocusable, trapTabFocus } from './focus.js';
 import { TextCard, TextComposer } from './TextShare.jsx';
-import { formatBytes, timeAgo } from './util.js';
+import { SettingsCard } from './SettingsCard.jsx';
+import { formatBytes, timeAgo, timeUntil } from './util.js';
 
 const MAX_PIN = 12;
 
@@ -109,7 +111,7 @@ function Header({ room, themeToggle, connection, onLeave }) {
   );
 }
 
-function JoinGate({ pin, setPin, error, busy, onSubmit }) {
+function JoinGate({ pin, setPin, device, setDevice, error, busy, onSubmit }) {
   return (
     <section className="center-stage">
       <div className="gate-card sticker-card">
@@ -131,6 +133,16 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
         ) : (
           <>
             <form className="join-form" onSubmit={onSubmit}>
+              <label htmlFor="device-label">Name this device <span className="optional-note">optional</span></label>
+              <input
+                id="device-label"
+                className="device-input"
+                value={device}
+                onChange={(event) => setDevice(event.target.value.slice(0, 40))}
+                autoComplete="name"
+                placeholder="Gaurav's phone"
+                maxLength={40}
+              />
               <label htmlFor="room-pin">House PIN</label>
               <div className="pin-row">
                 <input
@@ -175,6 +187,7 @@ function JoinGate({ pin, setPin, error, busy, onSubmit }) {
 function InviteCard({ room, copyButton, onRotate, rotating }) {
   if (!room?.host) return null;
   const hasLan = Array.isArray(room.lanUrls) && room.lanUrls.length > 0;
+  const devices = Array.isArray(room.devices) ? room.devices : [];
   return (
     <aside className="invite-card sticker-card" aria-label="Invite people on this Wi-Fi">
       <div className="invite-heading">
@@ -197,6 +210,25 @@ function InviteCard({ room, copyButton, onRotate, rotating }) {
       <div className="join-link-row">
         <span className="join-link">{room.joinUrl}</span>
         {copyButton}
+      </div>
+      <div className="device-panel" aria-label="Devices in the room">
+        <div className="device-head">
+          <span className="sticker-label">IN THE ROOM</span>
+          <span>{devices.length || room.online || 0} {devices.length === 1 ? 'device' : 'devices'}</span>
+        </div>
+        {devices.length ? (
+          <div className="device-chips">
+            {devices.map((item) => (
+              <span key={item.id} className={`device-chip${item.role === 'host' ? ' is-host' : ''}`}>
+                <IconWifi width="14" height="14" />
+                {item.label}
+                {item.role === 'host' ? <span className="device-role">host</span> : null}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="device-empty">No other screens yet. Open the invite link on a phone to join.</p>
+        )}
       </div>
       {!hasLan ? (
         <p className="invite-note">No Wi-Fi address found. Join this machine with localhost, or open the server on a network address.</p>
@@ -285,9 +317,17 @@ function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
       <div className="file-body">
         <h3 className="file-name" title={file.name}>{file.name}</h3>
         <p className="file-meta">
+          <span>{file.uploader || 'Unknown device'}</span>
+          <span aria-hidden="true">·</span>
           <span>{formatBytes(file.size)}</span>
           <span aria-hidden="true">·</span>
           <span>{timeAgo(file.uploadedAt)}</span>
+          {file.expiresAt ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="expiry-label"><IconClock width="13" height="13" /> Deletes {timeUntil(file.expiresAt)}</span>
+            </>
+          ) : null}
         </p>
         <div className="file-actions">
           {hasPreview ? (
@@ -407,10 +447,15 @@ export default function App() {
   const [fatal, setFatal] = useState('');
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const [device, setDevice] = useState(() => {
+    try { return localStorage.getItem('hd-device') || ''; } catch { return ''; }
+  });
   const [joining, setJoining] = useState(false);
   const [connection, setConnection] = useState('connecting');
   const [rotatingPin, setRotatingPin] = useState(false);
   const [sharingText, setSharingText] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
   const [uploads, setUploads] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [confirmFile, setConfirmFile] = useState(null);
@@ -505,7 +550,7 @@ export default function App() {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
-            body: JSON.stringify({ pin: hashPin }),
+            body: JSON.stringify({ pin: hashPin, device: device.trim() }),
           });
           const loginData = await login.json().catch(() => ({}));
           setJoining(false);
@@ -570,9 +615,28 @@ export default function App() {
       if (payload.type === 'hello') {
         setConnection('live');
         refreshBoard();
-        setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
+        setRoom((current) => current ? {
+          ...current,
+          online: payload.online ?? current.online,
+          storage: payload.storage || current.storage,
+          devices: Array.isArray(payload.devices) ? payload.devices : current.devices,
+          settings: payload.settings || current.settings,
+          limits: payload.limits ? { ...current.limits, ...payload.limits } : current.limits,
+        } : current);
       } else if (payload.type === 'presence') {
-        setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
+        setRoom((current) => current ? {
+          ...current,
+          online: payload.online ?? current.online,
+          devices: Array.isArray(payload.devices) ? payload.devices : current.devices,
+          storage: payload.storage || current.storage,
+        } : current);
+      } else if (payload.type === 'settings-changed') {
+        setRoom((current) => current ? {
+          ...current,
+          settings: payload.settings || current.settings,
+          storage: payload.storage || current.storage,
+          limits: payload.limits ? { ...current.limits, ...payload.limits } : current.limits,
+        } : current);
       }
       if (payload.type === 'file-added' && payload.file) {
         setFiles((current) => [payload.file, ...current.filter((file) => file.id !== payload.file.id)]);
@@ -580,11 +644,16 @@ export default function App() {
         markFresh(payload.file.id);
       }
       if (payload.type === 'file-removed' && payload.id) {
-        setFiles((current) => {
-          const removed = current.find((file) => file.id === payload.id);
-          if (removed && !localDeleteIds.current.has(payload.id)) addToast(`Removed: ${removed.name}`, 'info');
-          return current.filter((file) => file.id !== payload.id);
-        });
+        if (payload.name && !localDeleteIds.current.has(payload.id)) {
+          addToast(payload.expired ? `Expired: ${payload.name}` : `Removed: ${payload.name}`, 'info');
+        } else if (!localDeleteIds.current.has(payload.id)) {
+          setFiles((current) => {
+            const removed = current.find((file) => file.id === payload.id);
+            if (removed) addToast(payload.expired ? `Expired: ${removed.name}` : `Removed: ${removed.name}`, 'info');
+            return current;
+          });
+        }
+        setFiles((current) => current.filter((file) => file.id !== payload.id));
         setRoom((current) => current ? { ...current, storage: payload.storage || current.storage } : current);
       }
       if (payload.type === 'text-added' && payload.text) {
@@ -593,7 +662,7 @@ export default function App() {
       }
       if (payload.type === 'text-removed' && payload.id) {
         if (payload.name && !localDeleteIds.current.has(payload.id)) {
-          addToast(`Removed: ${payload.name}`, 'info');
+          addToast(payload.expired ? `Expired: ${payload.name}` : `Removed: ${payload.name}`, 'info');
         }
         setTexts((current) => current.filter((note) => note.id !== payload.id));
       }
@@ -622,11 +691,12 @@ export default function App() {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
-        body: JSON.stringify({ pin: cleanPin }),
+        body: JSON.stringify({ pin: cleanPin, device: device.trim() }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'That PIN is not right. Check the host screen and try again.');
       clearPinHash();
+      try { localStorage.setItem('hd-device', device.trim()); } catch { /* session still works */ }
       setPin('');
       const roomResponse = await fetch('/api/room', { credentials: 'same-origin' });
       const roomData = await roomResponse.json();
@@ -842,6 +912,40 @@ export default function App() {
     }
   }
 
+  async function handleSaveSettings(next) {
+    if (savingSettings) return false;
+    setSavingSettings(true);
+    setSettingsError('');
+    try {
+      const response = await fetch('/api/host/settings', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
+        body: JSON.stringify({
+          autoDeleteMinutes: next.autoDeleteMinutes,
+          maxFileBytes: Math.round(next.maxFileMB * 1024 * 1024),
+          maxStorageBytes: Math.round(next.maxStorageMB * 1024 * 1024),
+          maxTextBytes: Math.round(next.maxTextKB * 1024),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not save settings.');
+      setRoom((current) => current ? {
+        ...current,
+        settings: data.settings || current.settings,
+        storage: data.storage || current.storage,
+        limits: data.limits ? { ...current.limits, ...data.limits } : current.limits,
+      } : current);
+      addToast('Settings saved for the room');
+      return true;
+    } catch (error) {
+      setSettingsError(error.message || 'Could not save settings.');
+      return false;
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
   async function handleLeave() {
     try {
       await fetch('/api/session/logout', {
@@ -861,6 +965,7 @@ export default function App() {
     setUploads([]);
     setConfirmFile(null);
     setConfirmText(null);
+    setSettingsError('');
     setToasts([]);
     setPin('');
     setPinError('');
@@ -906,7 +1011,7 @@ export default function App() {
       ) : null}
 
       {status === 'gate' ? (
-        <JoinGate pin={pin} setPin={setPin} error={pinError} busy={joining} onSubmit={handleJoin} />
+        <JoinGate pin={pin} setPin={setPin} device={device} setDevice={setDevice} error={pinError} busy={joining} onSubmit={handleJoin} />
       ) : null}
 
       {status === 'ready' ? (
@@ -957,12 +1062,21 @@ export default function App() {
               {!files.length && !texts.length ? <EmptyBoard /> : null}
             </div>
             {room?.host ? (
-              <InviteCard
-                room={room}
-                copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
-                onRotate={handleRotatePin}
-                rotating={rotatingPin}
-              />
+              <div className="side-stack">
+                <InviteCard
+                  room={room}
+                  copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
+                  onRotate={handleRotatePin}
+                  rotating={rotatingPin}
+                />
+                <SettingsCard
+                  settings={room.settings}
+                  storage={room.storage}
+                  saving={savingSettings}
+                  error={settingsError}
+                  onSave={handleSaveSettings}
+                />
+              </div>
             ) : null}
           </div>
           <footer className="site-footer">

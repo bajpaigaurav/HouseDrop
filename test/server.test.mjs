@@ -83,9 +83,9 @@ function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-function openSse(url) {
+function openSse(url, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.get(url, { headers: { Accept: 'text/event-stream' } }, (res) => {
+    const req = http.get(url, { headers: { Accept: 'text/event-stream', ...extraHeaders } }, (res) => {
       if (res.statusCode !== 200) {
         reject(new Error(`SSE status ${res.statusCode}`));
         res.resume();
@@ -336,6 +336,34 @@ test('shared text accepts worst-case JSON escaping at a raised byte limit', asyn
     assert.equal(shared.data.text.bytes, 12000);
     const listed = await (await fetch(`${base}/api/texts`)).json();
     assert.equal(listed.texts[0].text.length, 12000);
+  });
+});
+
+test('host settings raising the text limit updates the JSON parser limit', async () => {
+  await withServer({}, async ({ base }) => {
+    const save = await fetch(`${base}/api/host/settings`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ maxTextBytes: 12000 }),
+    });
+    assert.equal(save.status, 200);
+    const text = '\u0001'.repeat(12000);
+    const shared = await shareText(base, { name: 'runtime text', text });
+    assert.equal(shared.response.status, 201);
+    assert.equal(shared.data.text.bytes, 12000);
+    const listed = await (await fetch(`${base}/api/texts`)).json();
+    assert.equal(listed.texts[0].text.length, 12000);
+  });
+});
+
+test('concurrent settings writes are serialized without temp-file collisions', async () => {
+  await withServer({}, async ({ hd }) => {
+    await Promise.all([1, 2, 3, 4].map((minutes) => hd.store.updateSettings({ autoDeleteMinutes: minutes })));
+    assert.ok([1, 2, 3, 4].includes(hd.store.settingsSnapshot().autoDeleteMinutes));
+    const leftovers = (await fs.readdir(hd.store.dataDir)).filter((name) => name.endsWith('.tmp'));
+    assert.deepEqual(leftovers, []);
+    const persisted = JSON.parse(await fs.readFile(hd.store.settingsPath, 'utf8'));
+    assert.ok([1, 2, 3, 4].includes(persisted.autoDeleteMinutes));
   });
 });
 
@@ -729,6 +757,13 @@ test('a lowered storage cap is enforced after restart without losing existing fi
     const blocked = await upload(base, 'more.txt', 'x');
     assert.equal(blocked.response.status, 413);
     assert.equal(blocked.data.error, 'STORAGE_FULL');
+    const nonStorageSetting = await fetch(`${base}/api/host/settings`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ autoDeleteMinutes: 1 }),
+    });
+    assert.equal(nonStorageSetting.status, 200);
+    assert.equal((await nonStorageSetting.json()).settings.maxStorageBytes, 2);
   } finally {
     if (hd) await hd.close();
     await fs.rm(dataDir, { recursive: true, force: true });
@@ -771,5 +806,304 @@ test('SSE announces uploads and deletions to two clients in the room', async () 
       streamA.close();
       streamB.close();
     }
+  });
+});
+
+test('file downloads stream exact bytes and support byte ranges', async () => {
+  await withServer({ maxFileBytes: 1024 }, async ({ base }) => {
+    const body = Buffer.from(Array.from({ length: 256 }, (_, index) => index));
+    const uploaded = await upload(base, 'range.bin', body);
+    assert.equal(uploaded.response.status, 201);
+    const fileId = uploaded.data.file.id;
+    const full = await fetch(`${base}/api/files/${fileId}/download`);
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    assert.equal(full.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(full.headers.get('x-permitted-cross-domain-policies'), 'none');
+    assert.equal(full.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(full.headers.get('content-disposition'), /^attachment;/);
+    assert.equal(Buffer.from(await full.arrayBuffer()).equals(body), true);
+
+    const partial = await fetch(`${base}/api/files/${fileId}/download`, { headers: { Range: 'bytes=10-19' } });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('accept-ranges'), 'bytes');
+    assert.equal(partial.headers.get('content-range'), 'bytes 10-19/256');
+    assert.equal(partial.headers.get('content-length'), '10');
+    assert.equal(Buffer.from(await partial.arrayBuffer()).equals(body.subarray(10, 20)), true);
+
+    const suffix = await fetch(`${base}/api/files/${fileId}/download`, { headers: { Range: 'bytes=-5' } });
+    assert.equal(suffix.status, 206);
+    assert.equal(suffix.headers.get('content-range'), 'bytes 251-255/256');
+    assert.equal(Buffer.from(await suffix.arrayBuffer()).equals(body.subarray(251)), true);
+
+    const openEnd = await fetch(`${base}/api/files/${fileId}/download`, { headers: { Range: 'bytes=250-' } });
+    assert.equal(openEnd.status, 206);
+    assert.equal(openEnd.headers.get('content-range'), 'bytes 250-255/256');
+    assert.equal(Buffer.from(await openEnd.arrayBuffer()).equals(body.subarray(250)), true);
+
+    const head = await fetch(`${base}/api/files/${fileId}/download`, { method: 'HEAD', headers: { Range: 'bytes=0-9' } });
+    assert.equal(head.status, 206);
+    assert.equal(head.headers.get('content-length'), '10');
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+
+    for (const badRange of ['bytes=300-400', 'bytes=10-2', 'bytes=0-1,4-5', 'items=0-1']) {
+      const bad = await fetch(`${base}/api/files/${fileId}/download`, { headers: { Range: badRange } });
+      assert.equal(bad.status, 416);
+      assert.equal(bad.headers.get('content-range'), 'bytes */256');
+      assert.equal((await bad.json()).error, 'RANGE_NOT_SATISFIABLE');
+    }
+  });
+});
+
+test('device labels are sanitized and used for presence, uploads, and text', async (t) => {
+  const lan = lanIPv4();
+  if (!lan) return t.skip('no LAN IPv4 address on this machine');
+  await withServer({}, async ({ base, started }) => {
+    const lanBase = `http://${lan}:${started.port}`;
+    const hostRoom = await (await fetch(`${base}/api/room`)).json();
+    assert.equal(hostRoom.deviceLabel, 'Host');
+    assert.equal(hostRoom.role, 'host');
+    const login = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: PIN, device: 'Gaurav <phone>\n' }),
+    });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).deviceLabel, 'Gaurav phone');
+    const cookie = getCookie(login);
+    const guestRoom = await (await fetch(`${lanBase}/api/room`, { headers: { Cookie: cookie } })).json();
+    assert.equal(guestRoom.deviceLabel, 'Gaurav phone');
+    assert.equal(guestRoom.role, 'guest');
+
+    const defaultLogin = await fetch(`${lanBase}/api/session`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pin: PIN, device: '' }),
+    });
+    assert.equal((await defaultLogin.json()).deviceLabel, 'Guest device');
+
+    const hostStream = await openSse(`${base}/api/events`);
+    const guestStream = await openSse(`${lanBase}/api/events`, { Cookie: cookie });
+    try {
+      await Promise.all([
+        hostStream.waitFor((event) => event.type === 'hello'),
+        guestStream.waitFor((event) => event.type === 'hello'),
+      ]);
+      const presence = await hostStream.waitFor(
+        (event) => event.type === 'presence' && event.devices.some((device) => device.label === 'Gaurav phone'),
+      );
+      assert.ok(presence.devices.some((device) => device.label === 'Host' && device.role === 'host'));
+      assert.ok(presence.devices.some((device) => device.label === 'Gaurav phone' && device.role === 'guest'));
+
+      const uploaded = await upload(lanBase, 'phone.txt', 'phone bytes', { cookie });
+      assert.equal(uploaded.response.status, 201);
+      assert.equal(uploaded.data.file.uploader, 'Gaurav phone');
+      const shared = await shareText(lanBase, { name: 'Phone key', text: 'phone-secret', cookie });
+      assert.equal(shared.response.status, 201);
+      assert.equal(shared.data.text.author, 'Gaurav phone');
+    } finally {
+      hostStream.close();
+      guestStream.close();
+    }
+  });
+});
+
+test('host settings persist, configure limits and expiry, and reject guest changes', async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'housedrop-settings-'));
+  const options = {
+    dataDir,
+    distDir: path.join(dataDir, 'dist'),
+    port: 0,
+    host: '0.0.0.0',
+    pin: PIN,
+    sessionSecret: SECRET,
+    maxFileBytes: 64 * 1024 * 1024,
+    maxStorageBytes: 64 * 1024 * 1024,
+    maxTextBytes: 8192,
+    maxTexts: 100,
+  };
+  let hd = null;
+  try {
+    hd = await createHouseDropServer(options);
+    let started = await hd.start();
+    let base = `http://127.0.0.1:${started.port}`;
+    const save = await fetch(`${base}/api/host/settings`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ autoDeleteMinutes: 60, maxFileBytes: 12, maxStorageBytes: 20, maxTextBytes: 10 }),
+    });
+    assert.equal(save.status, 200);
+    const saved = await save.json();
+    assert.equal(saved.settings.autoDeleteMinutes, 60);
+    assert.equal(saved.settings.maxFileBytes, 12);
+    assert.equal(saved.settings.maxStorageBytes, 20);
+    assert.equal(saved.settings.maxTextBytes, 10);
+    assert.equal(saved.storage.limitBytes, 20);
+
+    const lan = lanIPv4();
+    if (lan) {
+      const lanBase = `http://${lan}:${started.port}`;
+      const login = await fetch(`${lanBase}/api/session`, {
+        method: 'POST',
+        headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ pin: PIN, device: 'Guest phone' }),
+      });
+      const cookie = getCookie(login);
+      const forbidden = await fetch(`${lanBase}/api/host/settings`, {
+        method: 'POST',
+        headers: mutationHeaders({ 'Content-Type': 'application/json', Cookie: cookie }),
+        body: JSON.stringify({ autoDeleteMinutes: 0 }),
+      });
+      assert.equal(forbidden.status, 403);
+      assert.equal((await forbidden.json()).error, 'HOST_ONLY');
+    }
+
+    const uploaded = await upload(base, 'ok.txt', 'four');
+    assert.equal(uploaded.response.status, 201);
+    assert.ok(uploaded.data.file.expiresAt);
+    assert.equal(uploaded.data.file.uploader, 'Host');
+    const tooBig = await upload(base, 'big.txt', '1234567890123');
+    assert.equal(tooBig.response.status, 413);
+    assert.equal(tooBig.data.error, 'FILE_TOO_LARGE');
+    const shared = await shareText(base, { name: 'Note', text: '0123456789' });
+    assert.equal(shared.response.status, 201);
+    assert.ok(shared.data.text.expiresAt);
+    const tooLong = await shareText(base, { name: 'Long', text: '01234567890' });
+    assert.equal(tooLong.response.status, 413);
+    assert.equal(tooLong.data.error, 'TEXT_TOO_LONG');
+
+    const below = await fetch(`${base}/api/host/settings`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ maxStorageBytes: 2 }),
+    });
+    assert.equal(below.status, 409);
+    assert.equal((await below.json()).error, 'STORAGE_IN_USE');
+    for (const invalid of [{ maxFileBytes: 0 }, { autoDeleteMinutes: -1 }, { maxTextBytes: 'abc' }]) {
+      const bad = await fetch(`${base}/api/host/settings`, {
+        method: 'POST',
+        headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(invalid),
+      });
+      assert.equal(bad.status, 400);
+      assert.equal((await bad.json()).error, 'SETTINGS_INVALID');
+    }
+
+    const lowerFileLimit = await fetch(`${base}/api/host/settings`, {
+      method: 'POST',
+      headers: mutationHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ maxFileBytes: 2 }),
+    });
+    assert.equal(lowerFileLimit.status, 200);
+    const listed = await (await fetch(`${base}/api/files`)).json();
+    assert.equal(listed.files.length, 1);
+    assert.equal(listed.files[0].name, 'ok.txt');
+
+    await hd.close();
+    hd = await createHouseDropServer(options);
+    started = await hd.start();
+    base = `http://127.0.0.1:${started.port}`;
+    const after = await (await fetch(`${base}/api/host/settings`)).json();
+    assert.equal(after.settings.autoDeleteMinutes, 60);
+    assert.equal(after.settings.maxFileBytes, 2);
+    assert.equal(after.settings.maxStorageBytes, 20);
+    assert.equal(after.settings.maxTextBytes, 10);
+    const retainedFiles = await (await fetch(`${base}/api/files`)).json();
+    assert.equal(retainedFiles.files.length, 1);
+    assert.equal(retainedFiles.files[0].uploader, 'Host');
+    assert.ok(retainedFiles.files[0].expiresAt);
+    const retainedTexts = await (await fetch(`${base}/api/texts`)).json();
+    assert.equal(retainedTexts.texts.length, 1);
+    assert.equal(retainedTexts.texts[0].author, 'Host');
+    assert.ok(retainedTexts.texts[0].expiresAt);
+  } finally {
+    if (hd) await hd.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('expired files and text are removed from disk, lists, and SSE', async () => {
+  await withServer({ autoDeleteMs: 40 }, async ({ hd, base, dataDir }) => {
+    const stream = await openSse(`${base}/api/events`);
+    try {
+      await stream.waitFor((event) => event.type === 'hello');
+      const uploaded = await upload(base, 'expire.txt', 'gone');
+      assert.equal(uploaded.response.status, 201);
+      assert.ok(uploaded.data.file.expiresAt);
+      const shared = await shareText(base, { name: 'Expiring key', text: 'bye' });
+      assert.equal(shared.response.status, 201);
+      assert.ok(shared.data.text.expiresAt);
+      const fileId = uploaded.data.file.id;
+      const textId = shared.data.text.id;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const removed = await hd.sweepExpired();
+      assert.equal(removed.files.length, 1);
+      assert.equal(removed.files[0].id, fileId);
+      assert.equal(removed.texts.length, 1);
+      assert.equal(removed.texts[0].id, textId);
+      const fileEvent = await stream.waitFor((event) => event.type === 'file-removed' && event.id === fileId);
+      const textEvent = await stream.waitFor((event) => event.type === 'text-removed' && event.id === textId);
+      assert.equal(fileEvent.expired, true);
+      assert.equal(fileEvent.name, 'expire.txt');
+      assert.equal(textEvent.expired, true);
+      assert.equal(textEvent.name, 'Expiring key');
+      assert.equal((await (await fetch(`${base}/api/files`)).json()).files.length, 0);
+      assert.equal((await (await fetch(`${base}/api/texts`)).json()).texts.length, 0);
+      await assert.rejects(fs.access(path.join(dataDir, 'files', fileId)));
+    } finally {
+      stream.close();
+    }
+  });
+});
+
+test('startup sweep removes items that expired while the server was off', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'housedrop-startup-expiry-'));
+  const options = {
+    dataDir,
+    distDir: path.join(dataDir, 'dist'),
+    port: 0,
+    host: '127.0.0.1',
+    pin: PIN,
+    sessionSecret: SECRET,
+    maxFileBytes: 1024,
+    maxStorageBytes: 4096,
+    autoDeleteMs: 30,
+  };
+  let hd = null;
+  try {
+    hd = await createHouseDropServer(options);
+    let started = await hd.start();
+    let base = `http://127.0.0.1:${started.port}`;
+    const uploaded = await upload(base, 'restart-expire.txt', 'gone soon');
+    assert.equal(uploaded.response.status, 201);
+    const shared = await shareText(base, { name: 'Restart key', text: 'soon gone' });
+    assert.equal(shared.response.status, 201);
+    const fileId = uploaded.data.file.id;
+    const textId = shared.data.text.id;
+    await hd.close();
+    hd = null;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    hd = await createHouseDropServer(options);
+    started = await hd.start();
+    base = `http://127.0.0.1:${started.port}`;
+    assert.equal((await (await fetch(`${base}/api/files`)).json()).files.length, 0);
+    assert.equal((await (await fetch(`${base}/api/texts`)).json()).texts.length, 0);
+    await assert.rejects(fs.access(path.join(dataDir, 'files', fileId)));
+    assert.equal(hd.store.getText(textId), null);
+  } finally {
+    if (hd) await hd.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('text shares are rate limited per client address', async () => {
+  await withServer({ uploadLimit: 2, uploadWindowMs: 60000 }, async ({ base }) => {
+    assert.equal((await shareText(base, { name: 'one', text: 'one' })).response.status, 201);
+    assert.equal((await shareText(base, { name: 'two', text: 'two' })).response.status, 201);
+    const third = await shareText(base, { name: 'three', text: 'three' });
+    assert.equal(third.response.status, 429);
+    assert.equal(third.data.error, 'TOO_MANY_SHARES');
+    assert.match(third.response.headers.get('retry-after') || '', /^\d+$/);
   });
 });

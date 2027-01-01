@@ -19,6 +19,7 @@ import {
   parseCookies,
   previewInfo,
   safeCompare,
+  sanitizeDeviceName,
   sanitizeFilename,
   sanitizeMime,
   sanitizeTextName,
@@ -60,6 +61,8 @@ function publicFile(file) {
     size: file.size,
     mime: file.mime || 'application/octet-stream',
     uploadedAt: file.uploadedAt,
+    uploader: file.uploader || 'Unknown device',
+    expiresAt: file.expiresAt || null,
     preview: preview ? preview.kind : null,
     downloadUrl: `/api/files/${file.id}/download`,
     previewUrl: preview ? `/api/files/${file.id}/preview` : null,
@@ -81,7 +84,80 @@ function publicText(note) {
     text: note.text,
     bytes: note.bytes,
     createdAt: note.createdAt,
+    author: note.author || 'Unknown device',
+    expiresAt: note.expiresAt || null,
   };
+}
+
+function parseByteRange(header, size) {
+  if (typeof header !== 'string') return null;
+  const value = header.trim();
+  if (!value || value.includes(',')) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value);
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  if (rawStart === '' && rawEnd === '') return null;
+  let start;
+  let end;
+  if (rawStart === '') {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0 || size <= 0) return null;
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(rawStart);
+    if (!Number.isSafeInteger(start) || start < 0 || start >= size) return null;
+    if (rawEnd === '') {
+      end = size - 1;
+    } else {
+      end = Number(rawEnd);
+      if (!Number.isSafeInteger(end) || end < start) return null;
+      end = Math.min(end, size - 1);
+    }
+  }
+  if (start > end) return null;
+  return { start, end };
+}
+
+async function streamStoredFile(req, res, filePath, stat, file, { contentType, disposition }) {
+  const total = stat.size;
+  const rangeHeader = req.headers.range;
+  let start = 0;
+  let end = total - 1;
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', contentDisposition(file.name, disposition));
+  res.setHeader('Cache-Control', 'no-store');
+  if (rangeHeader !== undefined) {
+    const parsed = parseByteRange(rangeHeader, total);
+    if (!parsed) {
+      res.setHeader('Content-Range', `bytes */${total}`);
+      sendError(res, 416, 'RANGE_NOT_SATISFIABLE', 'That byte range is not available.');
+      return;
+    }
+    start = parsed.start;
+    end = parsed.end;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+  } else {
+    res.status(200);
+  }
+  const length = total === 0 ? 0 : end - start + 1;
+  res.setHeader('Content-Length', String(length));
+  if (req.method === 'HEAD' || length === 0) {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 256 * 1024 });
+  try {
+    await pipeline(stream, res);
+  } catch (error) {
+    if (!res.headersSent) {
+      sendError(res, 500, 'DOWNLOAD_FAILED', 'Could not read that file.');
+    } else if (!res.destroyed && !res.writableEnded) {
+      res.destroy(error);
+    }
+  }
 }
 
 function getLanAddresses() {
@@ -112,6 +188,8 @@ export async function createHouseDropServer(overrides = {}) {
     maxFileBytes: config.maxFileBytes,
     maxTextBytes: config.maxTextBytes,
     maxTexts: config.maxTexts,
+    autoDeleteMinutes: config.autoDeleteMinutes,
+    autoDeleteMs: config.autoDeleteMs,
     pin: config.pin,
     sessionSecret: config.sessionSecret,
     undoWindowMs: config.undoWindowMs,
@@ -127,6 +205,8 @@ export async function createHouseDropServer(overrides = {}) {
   const sseClients = new Set();
   const loginAttempts = new Map();
   const uploadAttempts = new Map();
+  const textAttempts = new Map();
+  let expiryTimer = null;
   const startedAt = Date.now();
 
   const getPort = () => server?.address()?.port ?? actualPort;
@@ -137,6 +217,8 @@ export async function createHouseDropServer(overrides = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
     next();
   });
@@ -146,13 +228,33 @@ export async function createHouseDropServer(overrides = {}) {
     next();
   });
 
-  app.use(express.json({ limit: Math.max(64 * 1024, config.maxTextBytes * 6 + 4096) }));
+  const jsonParsers = new Map();
+  app.use((req, res, next) => {
+    const limit = Math.max(64 * 1024, store.maxTextBytes * 6 + 4096);
+    let parser = jsonParsers.get(limit);
+    if (!parser) {
+      if (jsonParsers.size >= 8) jsonParsers.clear();
+      parser = express.json({ limit });
+      jsonParsers.set(limit, parser);
+    }
+    parser(req, res, next);
+  });
 
   function authFromRequest(req) {
-    if (isHostRequest(req)) return { role: 'host', via: 'loopback' };
+    if (isHostRequest(req)) {
+      return { role: 'host', via: 'loopback', label: 'Host', deviceId: 'host' };
+    }
     const cookie = parseCookies(req.headers.cookie || '').hd_session;
     const payload = verifySession(store.secret, cookie);
-    if (payload) return { role: 'guest', via: 'session', payload };
+    if (payload) {
+      return {
+        role: 'guest',
+        via: 'session',
+        payload,
+        label: sanitizeDeviceName(payload.dev),
+        deviceId: typeof payload.did === 'string' && payload.did ? payload.did.slice(0, 64) : String(payload.jti || 'guest'),
+      };
+    }
     return null;
   }
 
@@ -189,6 +291,31 @@ export async function createHouseDropServer(overrides = {}) {
 
   app.use('/api', requireMutation);
 
+  function getPresence() {
+    const devices = new Map();
+    for (const client of sseClients) {
+      const device = client.hdDevice;
+      if (!device) continue;
+      if (!devices.has(device.id)) {
+        devices.set(device.id, { id: device.id, label: device.label, role: device.role });
+      }
+    }
+    return [...devices.values()].sort((a, b) => {
+      if (a.role === b.role) return a.label.localeCompare(b.label);
+      return a.role === 'host' ? -1 : 1;
+    });
+  }
+
+  function roleLimits() {
+    const settings = store.settingsSnapshot();
+    return {
+      maxFileBytes: settings.maxFileBytes,
+      maxStorageBytes: settings.maxStorageBytes,
+      maxTextBytes: settings.maxTextBytes,
+      maxTexts: settings.maxTexts,
+    };
+  }
+
   function broadcast(payload) {
     const line = `data: ${JSON.stringify(payload)}\n\n`;
     for (const client of [...sseClients]) {
@@ -202,6 +329,19 @@ export async function createHouseDropServer(overrides = {}) {
         sseClients.delete(client);
       }
     }
+  }
+
+  async function sweepExpired(now = Date.now()) {
+    const removed = await store.purgeExpired(now);
+    if (!removed.files.length && !removed.texts.length) return removed;
+    const storage = store.storage();
+    for (const file of removed.files) {
+      broadcast({ type: 'file-removed', id: file.id, name: file.name, storage, expired: true });
+    }
+    for (const note of removed.texts) {
+      broadcast({ type: 'text-removed', id: note.id, name: note.name, expired: true });
+    }
+    return removed;
   }
 
   function checkLoginLimit(ip) {
@@ -225,6 +365,25 @@ export async function createHouseDropServer(overrides = {}) {
     if (uploadAttempts.size > 2000) {
       for (const [key, value] of uploadAttempts) {
         if (now > value.resetAt) uploadAttempts.delete(key);
+      }
+    }
+    return {
+      allowed: current.count <= config.uploadLimit,
+      retryAfter: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+    };
+  }
+
+  function checkTextLimit(ip) {
+    const now = Date.now();
+    const current = textAttempts.get(ip);
+    if (!current || now > current.resetAt) {
+      textAttempts.set(ip, { count: 1, resetAt: now + config.uploadWindowMs });
+      return { allowed: true, retryAfter: 0 };
+    }
+    current.count += 1;
+    if (textAttempts.size > 2000) {
+      for (const [key, value] of textAttempts) {
+        if (now > value.resetAt) textAttempts.delete(key);
       }
     }
     return {
@@ -270,13 +429,14 @@ export async function createHouseDropServer(overrides = {}) {
         return sendError(res, 401, 'BAD_PIN', 'That PIN is not right. Check the host screen and try again.');
       }
       loginAttempts.delete(ip);
-      const token = createSession(store.secret, config.sessionTtlMs);
+      const deviceLabel = sanitizeDeviceName(req.body?.device);
+      const token = createSession(store.secret, config.sessionTtlMs, Date.now(), { device: deviceLabel });
       const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
       res.setHeader('Set-Cookie', cookieHeader('hd_session', token, {
         maxAge: Math.floor(config.sessionTtlMs / 1000),
         secure: Boolean(req.socket.encrypted || forwardedProto === 'https'),
       }));
-      res.json({ ok: true });
+      res.json({ ok: true, deviceLabel });
     } catch (error) {
       next(error);
     }
@@ -320,6 +480,30 @@ export async function createHouseDropServer(overrides = {}) {
     }
   });
 
+  app.get('/api/host/settings', requireAuth, (req, res) => {
+    if (req.auth.role !== 'host') {
+      return sendError(res, 403, 'HOST_ONLY', 'Only the host screen can change settings.');
+    }
+    res.json({ settings: store.settingsSnapshot(), storage: store.storage() });
+  });
+
+  app.post('/api/host/settings', requireAuth, async (req, res, next) => {
+    try {
+      if (req.auth.role !== 'host') {
+        return sendError(res, 403, 'HOST_ONLY', 'Only the host screen can change settings.');
+      }
+      const settings = await store.updateSettings(req.body && typeof req.body === 'object' ? req.body : {});
+      broadcast({ type: 'settings-changed', settings, storage: store.storage(), limits: roleLimits() });
+      res.json({ ok: true, settings, storage: store.storage(), limits: roleLimits() });
+    } catch (error) {
+      if (error instanceof RoomError) {
+        const status = error.code === 'STORAGE_IN_USE' ? 409 : 400;
+        return sendError(res, status, error.code, error.message);
+      }
+      next(error);
+    }
+  });
+
   app.get('/api/room', async (req, res, next) => {
     try {
       const auth = authFromRequest(req);
@@ -330,26 +514,21 @@ export async function createHouseDropServer(overrides = {}) {
           authenticated: false,
           host: false,
           needsPin: true,
-          limits: {
-            maxFileBytes: storage.maxFileBytes,
-            maxStorageBytes: storage.limitBytes,
-            maxTextBytes: store.maxTextBytes,
-            maxTexts: store.maxTexts,
-          },
+          limits: roleLimits(),
+          settings: store.settingsSnapshot(),
         });
       }
       const payload = {
         authenticated: true,
         host: isHost,
         needsPin: false,
+        role: auth.role,
+        deviceLabel: auth.label,
+        devices: getPresence(),
         storage,
         online: sseClients.size,
-        limits: {
-          maxFileBytes: storage.maxFileBytes,
-          maxStorageBytes: storage.limitBytes,
-          maxTextBytes: store.maxTextBytes,
-          maxTexts: store.maxTexts,
-        },
+        limits: roleLimits(),
+        settings: store.settingsSnapshot(),
       };
       if (isHost) {
         const port = getPort();
@@ -382,6 +561,11 @@ export async function createHouseDropServer(overrides = {}) {
 
   app.post('/api/texts', requireAuth, async (req, res, next) => {
     try {
+      const shareGate = checkTextLimit(requestAddress(req));
+      if (!shareGate.allowed) {
+        res.setHeader('Retry-After', String(shareGate.retryAfter));
+        return sendError(res, 429, 'TOO_MANY_SHARES', 'Too many shares from this device. Wait a minute and try again.');
+      }
       const rawText = req.body?.text;
       if (typeof rawText !== 'string' || !rawText.trim()) {
         return sendError(res, 400, 'TEXT_REQUIRED', 'Write or paste some text to share.');
@@ -396,6 +580,8 @@ export async function createHouseDropServer(overrides = {}) {
         name,
         text: rawText,
         createdAt: new Date().toISOString(),
+        author: req.auth.label || 'Guest device',
+        expiresAt: store.expiresAt(),
       });
       const payload = publicText(note);
       broadcast({ type: 'text-added', text: payload });
@@ -516,6 +702,8 @@ export async function createHouseDropServer(overrides = {}) {
         size: bytes,
         mime,
         uploadedAt: new Date().toISOString(),
+        uploader: req.auth.label || 'Guest device',
+        expiresAt: store.expiresAt(),
       };
       await store.commit(file);
       reserved = 0;
@@ -550,7 +738,7 @@ export async function createHouseDropServer(overrides = {}) {
       if (!file) return sendError(res, 404, 'NOT_FOUND', 'That file is already gone.');
       await store.remove(id);
       const storage = store.storage();
-      broadcast({ type: 'file-removed', id, storage });
+      broadcast({ type: 'file-removed', id, name: file.name, storage });
       res.json({ ok: true, storage, undoWindowMs: config.undoWindowMs });
     } catch (error) {
       next(error);
@@ -585,16 +773,10 @@ export async function createHouseDropServer(overrides = {}) {
       } catch {
         return sendError(res, 404, 'NOT_FOUND', 'That file is missing from the board.');
       }
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Length', String(stat.size));
-      res.setHeader('Content-Disposition', contentDisposition(file.name, 'attachment'));
-      res.setHeader('Cache-Control', 'no-store');
-      const stream = fs.createReadStream(filePath);
-      stream.on('error', (error) => {
-        if (!res.headersSent) next(error);
-        else res.destroy(error);
+      await streamStoredFile(req, res, filePath, stat, file, {
+        contentType: 'application/octet-stream',
+        disposition: 'attachment',
       });
-      stream.pipe(res);
     } catch (error) {
       next(error);
     }
@@ -614,16 +796,10 @@ export async function createHouseDropServer(overrides = {}) {
         } catch {
           return sendError(res, 404, 'NOT_FOUND', 'That file is missing from the board.');
         }
-        res.setHeader('Content-Type', info.contentType);
-        res.setHeader('Content-Length', String(stat.size));
-        res.setHeader('Content-Disposition', contentDisposition(file.name, 'inline'));
-        res.setHeader('Cache-Control', 'no-store');
-        const stream = fs.createReadStream(filePath);
-        stream.on('error', (error) => {
-          if (!res.headersSent) next(error);
-          else res.destroy(error);
+        await streamStoredFile(req, res, filePath, stat, file, {
+          contentType: info.contentType,
+          disposition: 'inline',
         });
-        stream.pipe(res);
         return;
       }
       const handle = await fsp.open(filePath, 'r');
@@ -655,9 +831,17 @@ export async function createHouseDropServer(overrides = {}) {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
+    res.hdDevice = { id: req.auth.deviceId, label: req.auth.label || 'Guest device', role: req.auth.role };
     sseClients.add(res);
-    res.write(`data: ${JSON.stringify({ type: 'hello', online: sseClients.size, storage: store.storage() })}\n\n`);
-    broadcast({ type: 'presence', online: sseClients.size });
+    res.write(`data: ${JSON.stringify({
+      type: 'hello',
+      online: sseClients.size,
+      devices: getPresence(),
+      settings: store.settingsSnapshot(),
+      limits: roleLimits(),
+      storage: store.storage(),
+    })}\n\n`);
+    broadcast({ type: 'presence', online: sseClients.size, devices: getPresence() });
     const heartbeat = setInterval(() => {
       try {
         res.write(': ping\n\n');
@@ -669,7 +853,7 @@ export async function createHouseDropServer(overrides = {}) {
       clearInterval(heartbeat);
       if (!sseClients.has(res)) return;
       sseClients.delete(res);
-      broadcast({ type: 'presence', online: sseClients.size });
+      broadcast({ type: 'presence', online: sseClients.size, devices: getPresence() });
     };
     req.on('close', cleanup);
     res.on('close', cleanup);
@@ -754,6 +938,13 @@ export async function createHouseDropServer(overrides = {}) {
     if (server.listening) {
       return { port: getPort(), host: config.host, lanUrls: getLanUrls(getPort()) };
     }
+    await sweepExpired();
+    if (!expiryTimer) {
+      expiryTimer = setInterval(() => {
+        sweepExpired().catch((error) => console.error('[housedrop] expiry sweep failed:', error?.message || error));
+      }, 15000);
+      expiryTimer.unref?.();
+    }
     if (config.host === '0.0.0.0' || config.host === 'auto') {
       await listenOn(server, config.port, '127.0.0.1');
       actualPort = getPort();
@@ -778,6 +969,8 @@ export async function createHouseDropServer(overrides = {}) {
   }
 
   async function close() {
+    clearInterval(expiryTimer);
+    expiryTimer = null;
     store.close();
     for (const client of sseClients) {
       try {
@@ -802,6 +995,7 @@ export async function createHouseDropServer(overrides = {}) {
     config,
     start,
     close,
+    sweepExpired,
     get port() {
       return actualPort;
     },

@@ -5,6 +5,7 @@ import {
   createSession,
   generatePin,
   previewInfo,
+  sanitizeDeviceName,
   sanitizeFilename,
   sanitizeMime,
   sanitizeTextName,
@@ -23,6 +24,18 @@ test('session tokens accept the signed payload and reject tampering and expiry',
   assert.equal(verifySession(secret, token.replace(/.$/, 'x'), now + 1000), null);
   assert.equal(verifySession(secret, 'not-a-token', now + 1000), null);
   assert.equal(verifySession('b'.repeat(64), token, now + 1000), null);
+});
+
+test('device labels are sanitized and session tokens carry device identity', () => {
+  assert.equal(sanitizeDeviceName('Gaurav <phone>\n'), 'Gaurav phone');
+  assert.equal(sanitizeDeviceName(''), 'Guest device');
+  assert.equal(sanitizeDeviceName('   '), 'Guest device');
+  assert.equal(sanitizeDeviceName('x'.repeat(200)).length, 40);
+  const secret = 'a'.repeat(64);
+  const token = createSession(secret, 60_000, 1_800_000_000_000, { device: 'Kitchen tablet' });
+  const payload = verifySession(secret, token, 1_800_000_001_000);
+  assert.equal(payload.dev, 'Kitchen tablet');
+  assert.match(payload.did, /^[0-9a-f-]{36}$/);
 });
 
 test('PINs are six digits', () => {

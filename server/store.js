@@ -15,7 +15,7 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class RoomStore {
-  constructor({ dataDir, maxStorageBytes, maxFileBytes, maxTextBytes = 8192, maxTexts = 100, pin = null, sessionSecret = null, undoWindowMs = 8000 }) {
+  constructor({ dataDir, maxStorageBytes, maxFileBytes, maxTextBytes = 8192, maxTexts = 100, autoDeleteMinutes = 0, autoDeleteMs = null, pin = null, sessionSecret = null, undoWindowMs = 8000 }) {
     this.dataDir = dataDir;
     this.filesDir = path.join(dataDir, 'files');
     this.tmpDir = path.join(dataDir, 'tmp');
@@ -26,6 +26,9 @@ export class RoomStore {
     this.maxFileBytes = maxFileBytes;
     this.maxTextBytes = maxTextBytes;
     this.maxTexts = maxTexts;
+    this.autoDeleteMinutes = autoDeleteMinutes;
+    this.autoDeleteMsOverride = autoDeleteMs;
+    this.overrides = {};
     this.texts = [];
     this.pinOverride = pin;
     this.secretOverride = sessionSecret;
@@ -35,6 +38,7 @@ export class RoomStore {
     this.trash = new Map();
     this.room = createRoom(maxStorageBytes);
     this.persistQueue = Promise.resolve();
+    this.settingsQueue = Promise.resolve();
   }
 
   async init() {
@@ -72,15 +76,32 @@ export class RoomStore {
     }
     this.pinValue = settings.pin;
     this.secret = settings.sessionSecret;
+    const overrides = {};
+    if (Number.isSafeInteger(settings.autoDeleteMinutes) && settings.autoDeleteMinutes >= 0 && settings.autoDeleteMinutes <= 525600) {
+      this.autoDeleteMinutes = settings.autoDeleteMinutes;
+      overrides.autoDeleteMinutes = settings.autoDeleteMinutes;
+    }
+    for (const key of ['maxFileBytes', 'maxStorageBytes', 'maxTextBytes', 'maxTexts']) {
+      if (Number.isSafeInteger(settings[key]) && settings[key] > 0) {
+        this[key] = settings[key];
+        overrides[key] = settings[key];
+      }
+    }
+    this.overrides = overrides;
     await this.writeSettings();
   }
 
   async writeSettings() {
-    const tmp = `${this.settingsPath}.${process.pid}.tmp`;
-    const body = `${JSON.stringify({ pin: this.pinValue, sessionSecret: this.secret }, null, 2)}\n`;
-    await fs.writeFile(tmp, body, { mode: 0o600 });
-    await fs.rename(tmp, this.settingsPath);
-    await fs.chmod(this.settingsPath, 0o600).catch(() => {});
+    const body = `${JSON.stringify({ pin: this.pinValue, sessionSecret: this.secret, ...this.overrides }, null, 2)}\n`;
+    const write = async () => {
+      const tmp = `${this.settingsPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+      await fs.writeFile(tmp, body, { mode: 0o600 });
+      await fs.rename(tmp, this.settingsPath);
+      await fs.chmod(this.settingsPath, 0o600).catch(() => {});
+    };
+    const nextWrite = this.settingsQueue.then(write, write);
+    this.settingsQueue = nextWrite.catch(() => {});
+    return nextWrite;
   }
 
   async rotatePin() {
@@ -98,6 +119,71 @@ export class RoomStore {
       throw error;
     }
     return pin;
+  }
+
+  async updateSettings(changes = {}) {
+    const next = this.settingsSnapshot();
+    const overrides = { ...this.overrides };
+    const keys = ['autoDeleteMinutes', 'maxFileBytes', 'maxStorageBytes', 'maxTextBytes', 'maxTexts'];
+    for (const key of keys) {
+      if (changes[key] === undefined) continue;
+      const value = changes[key];
+      if (!Number.isSafeInteger(value)) throw new RoomError('SETTINGS_INVALID', `${key} must be a whole number.`);
+      if (key === 'autoDeleteMinutes') {
+        if (value < 0 || value > 525600) throw new RoomError('SETTINGS_INVALID', 'Auto-delete must be between 0 and 525600 minutes.');
+      } else if (value <= 0) {
+        throw new RoomError('SETTINGS_INVALID', `${key} must be a positive whole number.`);
+      }
+      next[key] = value;
+      overrides[key] = value;
+    }
+    if (changes.maxStorageBytes !== undefined && next.maxStorageBytes < usedBytes(this.room) + this.room.reservedBytes) {
+      throw new RoomError('STORAGE_IN_USE', 'Storage limit cannot be lower than the bytes already in use or reserved.');
+    }
+    const previous = {
+      maxFileBytes: this.maxFileBytes,
+      maxStorageBytes: this.maxStorageBytes,
+      maxTextBytes: this.maxTextBytes,
+      maxTexts: this.maxTexts,
+      autoDeleteMinutes: this.autoDeleteMinutes,
+      room: this.room,
+      overrides: this.overrides,
+    };
+    this.maxFileBytes = next.maxFileBytes;
+    this.maxStorageBytes = next.maxStorageBytes;
+    this.maxTextBytes = next.maxTextBytes;
+    this.maxTexts = next.maxTexts;
+    this.autoDeleteMinutes = next.autoDeleteMinutes;
+    this.room = { ...this.room, limitBytes: next.maxStorageBytes };
+    this.overrides = overrides;
+    try {
+      await this.writeSettings();
+    } catch (error) {
+      this.maxFileBytes = previous.maxFileBytes;
+      this.maxStorageBytes = previous.maxStorageBytes;
+      this.maxTextBytes = previous.maxTextBytes;
+      this.maxTexts = previous.maxTexts;
+      this.autoDeleteMinutes = previous.autoDeleteMinutes;
+      this.room = previous.room;
+      this.overrides = previous.overrides;
+      throw error;
+    }
+    return this.settingsSnapshot();
+  }
+
+  settingsSnapshot() {
+    return {
+      autoDeleteMinutes: this.autoDeleteMinutes,
+      maxFileBytes: this.maxFileBytes,
+      maxStorageBytes: this.maxStorageBytes,
+      maxTextBytes: this.maxTextBytes,
+      maxTexts: this.maxTexts,
+    };
+  }
+
+  expiresAt(now = Date.now()) {
+    const span = this.autoDeleteMsOverride ?? (this.autoDeleteMinutes > 0 ? this.autoDeleteMinutes * 60000 : 0);
+    return span > 0 ? new Date(now + span).toISOString() : null;
   }
 
   async loadState() {
@@ -131,6 +217,8 @@ export class RoomStore {
           size: file.size,
           mime: typeof file.mime === 'string' ? file.mime : 'application/octet-stream',
           uploadedAt: typeof file.uploadedAt === 'string' ? file.uploadedAt : new Date().toISOString(),
+          uploader: typeof file.uploader === 'string' && file.uploader.trim() ? file.uploader.slice(0, 40) : 'Unknown device',
+          expiresAt: typeof file.expiresAt === 'string' && Number.isFinite(Date.parse(file.expiresAt)) ? file.expiresAt : null,
         });
       }
     }
@@ -148,6 +236,8 @@ export class RoomStore {
           text: note.text,
           bytes,
           createdAt: typeof note.createdAt === 'string' ? note.createdAt : new Date().toISOString(),
+          author: typeof note.author === 'string' && note.author.trim() ? note.author.slice(0, 40) : 'Unknown device',
+          expiresAt: typeof note.expiresAt === 'string' && Number.isFinite(Date.parse(note.expiresAt)) ? note.expiresAt : null,
         });
       }
     }
@@ -237,6 +327,10 @@ export class RoomStore {
   async restore(id) {
     const entry = this.trash.get(id);
     if (!entry) throw new RoomError('NOT_FOUND', 'That file is no longer available to restore.');
+    if (entry.file.expiresAt && Date.parse(entry.file.expiresAt) <= Date.now()) {
+      this.purgeTrash(id);
+      throw new RoomError('NOT_FOUND', 'That file has expired.');
+    }
     if (Date.now() > entry.expiresAt) {
       this.purgeTrash(id);
       throw new RoomError('NOT_FOUND', 'That file is no longer available to restore.');
@@ -258,7 +352,7 @@ export class RoomStore {
     return entry.file;
   }
 
-  async addText({ id, name, text, createdAt }) {
+  async addText({ id, name, text, createdAt, author = 'Unknown device', expiresAt = null }) {
     if (this.texts.length >= this.maxTexts) {
       throw new RoomError('TEXT_LIMIT', `The text board is full (${this.maxTexts} notes). Delete one to share another.`);
     }
@@ -266,7 +360,15 @@ export class RoomStore {
     if (bytes > this.maxTextBytes) {
       throw new RoomError('TEXT_TOO_LONG', 'That text is over the size limit.');
     }
-    const note = { id, name, text, bytes, createdAt };
+    const note = {
+      id,
+      name,
+      text,
+      bytes,
+      createdAt,
+      author: typeof author === 'string' && author.trim() ? author.slice(0, 40) : 'Unknown device',
+      expiresAt: typeof expiresAt === 'string' ? expiresAt : null,
+    };
     const previous = this.texts;
     this.texts = [...this.texts, note];
     try {
@@ -299,6 +401,32 @@ export class RoomStore {
 
   listTexts() {
     return [...this.texts].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+
+  async purgeExpired(now = Date.now()) {
+    for (const [id, entry] of [...this.trash]) {
+      if (entry.file?.expiresAt && Date.parse(entry.file.expiresAt) <= now) this.purgeTrash(id);
+    }
+    const expiredFiles = this.room.files.filter((file) => file.expiresAt && Date.parse(file.expiresAt) <= now);
+    const expiredTexts = this.texts.filter((note) => note.expiresAt && Date.parse(note.expiresAt) <= now);
+    if (!expiredFiles.length && !expiredTexts.length) return { files: [], texts: [] };
+    const previousRoom = this.room;
+    const previousTexts = this.texts;
+    let nextRoom = this.room;
+    for (const file of expiredFiles) nextRoom = removeFileFromRoom(nextRoom, file.id);
+    this.room = nextRoom;
+    this.texts = this.texts.filter((note) => !expiredTexts.some((item) => item.id === note.id));
+    try {
+      await this.persist();
+    } catch (error) {
+      this.room = previousRoom;
+      this.texts = previousTexts;
+      throw error;
+    }
+    for (const file of expiredFiles) {
+      await fs.rm(this.filePath(file.id), { force: true }).catch(() => {});
+    }
+    return { files: expiredFiles, texts: expiredTexts };
   }
 
   close() {

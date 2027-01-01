@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { IconAlert, IconCheck, IconCopy, IconKey, IconTrash } from './icons.jsx';
-import { formatBytes, timeAgo } from './util.js';
+import { IconAlert, IconCheck, IconClock, IconCopy, IconKey, IconTrash } from './icons.jsx';
+import { formatBytes, timeAgo, timeUntil } from './util.js';
 
 export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
   const [label, setLabel] = useState('');
@@ -96,7 +96,15 @@ export function TextCard({ note, onDelete, onCopy, isNew }) {
         <h3 className="file-name text-name" title={note.name}>{note.name}</h3>
         <pre className="text-value" tabIndex={0} aria-label={`Shared text ${note.name}`}>{note.text}</pre>
         <p className="file-meta">
+          <span>{note.author || 'Unknown device'}</span>
+          <span aria-hidden="true">·</span>
           <span>{timeAgo(note.createdAt)}</span>
+          {note.expiresAt ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="expiry-label"><IconClock width="13" height="13" /> Deletes {timeUntil(note.expiresAt)}</span>
+            </>
+          ) : null}
         </p>
         <div className="file-actions">
           <button type="button" className="btn btn-small text-copy" onClick={copy}>

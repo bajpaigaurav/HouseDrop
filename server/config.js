@@ -10,6 +10,14 @@ function positiveInt(value, name) {
   return number;
 }
 
+function nonNegativeInt(value, name) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 0) {
+    throw new Error(`${name} must be a whole number of 0 or more.`);
+  }
+  return number;
+}
+
 export function readConfig(overrides = {}) {
   const env = process.env;
   const maxFileMB = overrides.maxFileMB ?? env.MAX_FILE_MB ?? 1024;
@@ -39,6 +47,9 @@ export function readConfig(overrides = {}) {
   const undoWindowMs = overrides.undoWindowMs ?? 8000;
   const maxTextBytes = overrides.maxTextBytes ?? positiveInt(env.MAX_TEXT_BYTES ?? 8192, 'MAX_TEXT_BYTES');
   const maxTexts = overrides.maxTexts ?? positiveInt(env.MAX_TEXTS ?? 100, 'MAX_TEXTS');
+  const autoDeleteMinutes = overrides.autoDeleteMinutes ?? nonNegativeInt(env.AUTO_DELETE_MINUTES ?? 0, 'AUTO_DELETE_MINUTES');
+  if (autoDeleteMinutes > 525600) throw new Error('AUTO_DELETE_MINUTES must be 525600 or less.');
+  const autoDeleteMs = overrides.autoDeleteMs ?? null;
   const previewTextBytes = overrides.previewTextBytes ?? 128 * 1024;
   const requestTimeoutMs = overrides.requestTimeoutMs ?? 30 * 60 * 1000;
   return {
@@ -57,6 +68,8 @@ export function readConfig(overrides = {}) {
     undoWindowMs,
     maxTextBytes,
     maxTexts,
+    autoDeleteMinutes,
+    autoDeleteMs,
     previewTextBytes,
     requestTimeoutMs,
     loginLimit: overrides.loginLimit ?? 10,
