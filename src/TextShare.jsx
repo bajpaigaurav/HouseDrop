@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { IconAlert, IconCheck, IconClock, IconCopy, IconKey, IconTrash } from './icons.jsx';
+import { IconAlert, IconCheck, IconClock, IconCopy, IconKey, IconPin, IconTrash } from './icons.jsx';
+import { EXPIRY_OPTIONS, expiryMinutes } from './expiry.js';
 import { formatBytes, timeAgo, timeUntil } from './util.js';
 
 export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
   const [label, setLabel] = useState('');
   const [text, setText] = useState('');
+  const [expiry, setExpiry] = useState('');
   const [error, setError] = useState('');
   const bytes = new TextEncoder().encode(text).length;
   const over = Boolean(maxTextBytes && bytes > maxTextBytes);
@@ -21,10 +23,14 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
       return;
     }
     setError('');
-    const ok = await onShare?.({ name: label, text });
+    const minutes = expiryMinutes(expiry);
+    const payload = { name: label, text };
+    if (minutes !== null) payload.expiresInMinutes = minutes;
+    const ok = await onShare?.(payload);
     if (ok) {
       setLabel('');
       setText('');
+      setExpiry('');
     }
   }
 
@@ -60,6 +66,14 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
         />
         <div className="text-composer-foot">
           <span className={`text-count${over ? ' is-over' : ''}`}>{formatBytes(bytes)} / {formatBytes(maxTextBytes)}</span>
+          <label className="expiry-pick" htmlFor="text-expiry">
+            <span>Delete</span>
+            <select id="text-expiry" value={expiry} onChange={(event) => setExpiry(event.target.value)}>
+              {EXPIRY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
           <button type="submit" className="btn btn-primary" disabled={Boolean(sharing) || !text.trim() || over}>
             {sharing ? 'Sharing...' : 'Share text'}
           </button>
@@ -75,7 +89,7 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
   );
 }
 
-export function TextCard({ note, onDelete, onCopy, isNew }) {
+export function TextCard({ note, onDelete, onCopy, onPin, isNew, selectable = false, selected = false, onToggleSelect }) {
   const [copied, setCopied] = useState(false);
   const tilt = ((parseInt(note.id.slice(-2), 16) % 5) - 2) * 1.25;
 
@@ -87,7 +101,19 @@ export function TextCard({ note, onDelete, onCopy, isNew }) {
   }
 
   return (
-    <article className={`file-card text-card sticker-card${isNew ? ' is-new' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
+    <article className={`file-card text-card sticker-card${isNew ? ' is-new' : ''}${note.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
+      {selectable ? (
+        <button
+          type="button"
+          className="card-select"
+          role="checkbox"
+          aria-checked={selected}
+          aria-label={`Select text ${note.name}`}
+          onClick={() => onToggleSelect?.(note.id)}
+        >
+          <span aria-hidden="true">{selected ? <IconCheck width="16" height="16" /> : null}</span>
+        </button>
+      ) : null}
       <div className="file-body text-card-body">
         <div className="text-card-top">
           <span className="text-badge"><IconKey width="14" height="14" /> TEXT</span>
@@ -107,6 +133,16 @@ export function TextCard({ note, onDelete, onCopy, isNew }) {
           ) : null}
         </p>
         <div className="file-actions">
+          <button
+            type="button"
+            className={`icon-button pin-button${note.pinned ? ' is-active' : ''}`}
+            onClick={() => onPin?.(note, !note.pinned)}
+            aria-label={note.pinned ? `Unpin text ${note.name}` : `Pin text ${note.name}`}
+            aria-pressed={Boolean(note.pinned)}
+            title={note.pinned ? 'Unpin' : 'Pin'}
+          >
+            <IconPin width="18" height="18" />
+          </button>
           <button type="button" className="btn btn-small text-copy" onClick={copy}>
             {copied ? <IconCheck width="18" height="18" /> : <IconCopy width="18" height="18" />}
             {copied ? 'Copied' : 'Copy'}

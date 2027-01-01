@@ -8,9 +8,12 @@ import {
   IconDownload,
   IconEye,
   IconFile,
+  IconHash,
   IconImage,
   IconLock,
   IconPdf,
+  IconPin,
+  IconSearch,
   IconSparkle,
   IconSun,
   IconTrash,
@@ -21,6 +24,8 @@ import {
 } from './icons.jsx';
 import { features } from './features.js';
 import { copyText } from './clipboard.js';
+import { applyBoardView, fileExt, fileKind } from './board-view.js';
+import { normalizeExpiryChoice } from './expiry.js';
 import { getFocusable, trapTabFocus } from './focus.js';
 import { TextCard, TextComposer } from './TextShare.jsx';
 import { SettingsCard } from './SettingsCard.jsx';
@@ -30,20 +35,6 @@ const MAX_PIN = 12;
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function fileKind(file) {
-  const name = String(file.name || '').toLowerCase();
-  const dot = name.lastIndexOf('.');
-  const ext = dot >= 0 ? name.slice(dot + 1) : '';
-  const mime = String(file.mime || '').toLowerCase();
-  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'heic', 'bmp'].includes(ext)) return 'image';
-  if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
-  if (['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz'].includes(ext)) return 'archive';
-  if (mime.startsWith('video/') || ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'].includes(ext)) return 'video';
-  if (mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'm4a', 'ogg', 'aac'].includes(ext)) return 'audio';
-  if (['txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'yml', 'yaml', 'xml', 'ini', 'conf', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'css', 'html', 'htm', 'sh', 'env', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h'].includes(ext)) return 'text';
-  return 'other';
 }
 
 function fileGlyph(kind) {
@@ -56,14 +47,6 @@ function fileGlyph(kind) {
     case 'text': return <IconFile width="34" height="34" />;
     default: return <IconFile width="34" height="34" />;
   }
-}
-
-function fileExt(file) {
-  const name = String(file.name || '');
-  const dot = name.lastIndexOf('.');
-  if (dot < 1 || dot === name.length - 1) return 'FILE';
-  const ext = name.slice(dot + 1).replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase();
-  return ext || 'FILE';
 }
 
 function readPinFromHash() {
@@ -243,9 +226,8 @@ function InviteCard({ room, copyButton, onRotate, rotating }) {
   );
 }
 
-function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
-  const inputRef = useRef(null);
-  const openPicker = () => inputRef.current?.click();
+function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes, inputRef }) {
+  const openPicker = () => inputRef?.current?.click();
   return (
     <div
       className={`drop-zone sticker-card ${isDragging ? 'is-dragging' : ''}`}
@@ -268,6 +250,7 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
       }}
       onDrop={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         setIsDragging(false);
         if (event.dataTransfer?.files?.length) onFiles(event.dataTransfer.files);
       }}
@@ -290,14 +273,14 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes }) {
       <div className="drop-copy">
         <p className="eyebrow">ADD TO THE BOARD</p>
         <h2>{isDragging ? 'Let it drop!' : 'Drop anything here.'}</h2>
-        <p>Or tap to choose files from this device. Any file type, up to {formatBytes(maxFileBytes)} each.</p>
+        <p>Or tap to choose, drag anywhere, or paste a file from this device. Any file type, up to {formatBytes(maxFileBytes)} each.</p>
       </div>
       <span className="browse-pill">Choose files</span>
     </div>
   );
 }
 
-function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
+function FileCard({ file, onPreview, onDelete, onPin, onCopyChecksum, previewsEnabled, isNew, selectable = false, selected = false, onToggleSelect }) {
   const kind = fileKind(file);
   const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 1.25;
   const hasPreview = previewsEnabled && Boolean(file.previewUrl);
@@ -310,11 +293,27 @@ function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
     </div>
   );
   return (
-    <article className={`file-card sticker-card${isNew ? ' is-new' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
-      {hasPreview ? (
-        <button type="button" className="file-peek" onClick={() => onPreview(file)} aria-label={`Preview ${file.name}`}>
-          {previewContent}
+    <article className={`file-card sticker-card${isNew ? ' is-new' : ''}${file.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
+      {selectable ? (
+        <button
+          type="button"
+          className="card-select"
+          role="checkbox"
+          aria-checked={selected}
+          aria-label={`Select file ${file.name}`}
+          onClick={() => onToggleSelect?.(file.id)}
+        >
+          <span aria-hidden="true">{selected ? <IconCheck width="16" height="16" /> : null}</span>
         </button>
+      ) : null}
+      {hasPreview ? (
+        selectable ? (
+          <div className="file-peek">{previewContent}</div>
+        ) : (
+          <button type="button" className="file-peek" onClick={() => onPreview(file)} aria-label={`Preview ${file.name}`}>
+            {previewContent}
+          </button>
+        )
       ) : (
         <div className="file-peek">{previewContent}</div>
       )}
@@ -332,13 +331,39 @@ function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
               <span className="expiry-label"><IconClock width="13" height="13" /> Deletes {timeUntil(file.expiresAt)}</span>
             </>
           ) : null}
+          {file.downloads > 0 ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="receipt-label"><IconCheck width="13" height="13" /> Downloaded {file.downloads}×</span>
+            </>
+          ) : null}
         </p>
         <div className="file-actions">
+          <button
+            type="button"
+            className={`icon-button pin-button${file.pinned ? ' is-active' : ''}`}
+            onClick={() => onPin?.(file, !file.pinned)}
+            aria-label={file.pinned ? `Unpin ${file.name}` : `Pin ${file.name}`}
+            aria-pressed={Boolean(file.pinned)}
+            title={file.pinned ? 'Unpin' : 'Pin'}
+          >
+            <IconPin width="18" height="18" />
+          </button>
           {hasPreview ? (
             <button type="button" className="icon-button" onClick={() => onPreview(file)} aria-label={`Preview ${file.name}`} title="Preview">
-              <IconEye width="19" height="19" />
-            </button>
-          ) : null}
+               <IconEye width="19" height="19" />
+             </button>
+           ) : null}
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => onCopyChecksum?.(file)}
+            aria-label={`Copy SHA-256 for ${file.name}`}
+            title="Copy SHA-256"
+            disabled={!onCopyChecksum}
+          >
+            <IconHash width="18" height="18" />
+          </button>
           <a className="icon-button" href={file.downloadUrl} aria-label={`Download ${file.name}`} title="Download">
             <IconDownload width="19" height="19" />
           </a>
@@ -356,7 +381,7 @@ function EmptyBoard() {
     <div className="empty-board">
       <div className="empty-sticker" aria-hidden="true"><LogoMark size={72} /></div>
       <div>
-        <p className="eyebrow">NOTHING PINNED YET</p>
+        <p className="eyebrow">NOTHING HERE YET</p>
         <h2>The board is empty.</h2>
         <p>Drop a file or share a key above. It appears here and on every other screen the second it lands.</p>
       </div>
@@ -364,24 +389,42 @@ function EmptyBoard() {
   );
 }
 
-function ConfirmDialog({ item, kind = 'file', onCancel, onConfirm }) {
+function EmptySearch({ onClear }) {
+  return (
+    <div className="empty-board empty-search">
+      <div className="empty-sticker" aria-hidden="true"><IconSearch width="44" height="44" /></div>
+      <div>
+        <p className="eyebrow">NO MATCHES</p>
+        <h2>Nothing matches that search.</h2>
+        <p>Try another word, or clear the filters to see the whole board.</p>
+        <button type="button" className="btn btn-small" onClick={onClear}>Clear search and filters</button>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({ item, items = [], kind = 'file', onCancel, onConfirm }) {
   const dialogRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const bulk = items.length > 0;
+  const active = bulk || Boolean(item);
+  const fileCount = items.filter((entry) => entry.type === 'file').length;
+  const noteCount = items.filter((entry) => entry.type !== 'file').length;
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (item && !dialog.open) {
+    if (active && !dialog.open) {
       previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
-      const items = getFocusable(dialog);
-      (items[0] || dialog).focus();
-    } else if (!item) {
+      const focusable = getFocusable(dialog);
+      (focusable[0] || dialog).focus();
+    } else if (!active) {
       if (dialog.open) dialog.close();
       const previous = previousFocusRef.current;
       previousFocusRef.current = null;
       if (previous?.isConnected) previous.focus();
     }
-  }, [item]);
+  }, [active]);
   return (
     <dialog
       ref={dialogRef}
@@ -392,21 +435,27 @@ function ConfirmDialog({ item, kind = 'file', onCancel, onConfirm }) {
       onClick={(event) => { if (event.target === dialogRef.current) onCancel(); }}
       onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
-      {item ? (
+      {active ? (
         <div className="modal-card sticker-card">
           <div className="modal-icon danger-tint" aria-hidden="true"><IconTrash width="34" height="34" /></div>
           <p className="eyebrow">REMOVE FROM THE BOARD</p>
-          <h2 id="confirm-title">{kind === 'text' ? 'Delete this text?' : 'Delete this file?'}</h2>
-          <p className="modal-file-name">{item.name}</p>
+          <h2 id="confirm-title">{bulk ? `Delete ${items.length} selected items?` : kind === 'text' ? 'Delete this text?' : 'Delete this file?'}</h2>
+          <p className="modal-file-name">
+            {bulk
+              ? `${fileCount} ${fileCount === 1 ? 'file' : 'files'} and ${noteCount} ${noteCount === 1 ? 'text note' : 'text notes'}`
+              : item.name}
+          </p>
           <p className="modal-copy">
-            {kind === 'text'
-              ? 'This removes the text for everyone on the house Wi-Fi.'
-              : 'This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.'}
+            {bulk
+              ? `This removes every selected item for everyone on the house Wi-Fi. Bulk delete cannot be undone${items.some((entry) => entry.type === 'note') ? '; text notes are removed immediately' : ''}.`
+              : kind === 'text'
+                ? 'This removes the text for everyone on the house Wi-Fi.'
+                : 'This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.'}
           </p>
           <div className="modal-actions">
             <button type="button" className="btn" onClick={onCancel}>Keep it</button>
-            <button type="button" className="btn btn-danger" onClick={() => onConfirm(item)}>
-              {kind === 'text' ? 'Delete text' : 'Delete file'}
+            <button type="button" className="btn btn-danger" onClick={() => onConfirm(bulk ? items : item)}>
+              {bulk ? `Delete ${items.length} items` : kind === 'text' ? 'Delete text' : 'Delete file'}
             </button>
           </div>
         </div>
@@ -467,9 +516,24 @@ export default function App() {
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [freshIds, setFreshIds] = useState(() => new Set());
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('newest');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [uploadExpiry, setUploadExpiry] = useState('');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  const searchInputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const uploadAborters = useRef(new Map());
+  const canceledUploads = useRef(new Set());
+  const handleFilesRef = useRef(null);
   const localDeleteIds = useRef(new Set());
   const toastTimers = useRef(new Map());
   const freshTimers = useRef(new Map());
+  const isCollectMode = Boolean(room?.settings?.collectOnly);
+  const guestCollect = isCollectMode && !room?.host;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -641,6 +705,14 @@ export default function App() {
           storage: payload.storage || current.storage,
           limits: payload.limits ? { ...current.limits, ...payload.limits } : current.limits,
         } : current);
+        refreshBoard();
+      }
+      if (payload.type === 'file-updated' && payload.file) {
+        setFiles((current) => current.map((file) => file.id === payload.file.id ? { ...file, ...payload.file } : file));
+        setPreviewFile((current) => current?.id === payload.file.id ? { ...current, ...payload.file } : current);
+      }
+      if (payload.type === 'text-updated' && payload.text) {
+        setTexts((current) => current.map((note) => note.id === payload.text.id ? { ...note, ...payload.text } : note));
       }
       if (payload.type === 'file-added' && payload.file) {
         setFiles((current) => [payload.file, ...current.filter((file) => file.id !== payload.file.id)]);
@@ -714,30 +786,59 @@ export default function App() {
     }
   }
 
-  async function uploadOne(file, uploadId) {
+  async function uploadOne(file, uploadId, options = {}) {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
+      let settled = false;
+      const cleanup = () => uploadAborters.current.delete(uploadId);
+      const fail = (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      };
+      const succeed = (data) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(data);
+      };
+      uploadAborters.current.set(uploadId, () => {
+        try { request.abort(); } catch { fail(new Error('Upload canceled.')); }
+      });
       request.open('POST', '/api/files');
       request.setRequestHeader('X-HouseDrop', '1');
       request.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'file'));
       request.setRequestHeader('X-File-Type', file.type || 'application/octet-stream');
       request.setRequestHeader('Content-Type', 'application/octet-stream');
+      if (Number.isFinite(options.expiresInMinutes)) {
+        request.setRequestHeader('X-Expires-Minutes', String(options.expiresInMinutes));
+      }
       request.upload.onprogress = (event) => {
         if (!event.lengthComputable) return;
         const progress = Math.min(99, Math.round((event.loaded / event.total) * 100));
         setUploads((current) => current.map((upload) => upload.id === uploadId ? { ...upload, progress } : upload));
       };
-      request.onerror = () => reject(new Error('The network dropped. Check you are still on the house Wi-Fi.'));
+      request.onerror = () => fail(new Error('The network dropped. Check you are still on the house Wi-Fi.'));
+      request.onabort = () => {
+        const error = new Error('Upload canceled.');
+        error.name = 'AbortError';
+        fail(error);
+      };
       request.onload = () => {
         let data = {};
         try { data = JSON.parse(request.responseText); } catch { /* use the fallback below */ }
         if (request.status >= 200 && request.status < 300) {
-          resolve(data);
+          succeed(data);
         } else {
-          reject(new Error(data.message || 'The upload did not land. Try again.'));
+          fail(new Error(data.message || 'The upload did not land. Try again.'));
         }
       };
-      request.send(file);
+      try {
+        request.send(file);
+      } catch (error) {
+        fail(error);
+      }
     });
   }
 
@@ -752,25 +853,195 @@ export default function App() {
       }
       return true;
     });
-    for (const file of accepted) {
-      const uploadId = uid();
-      setUploads((current) => [...current, { id: uploadId, name: file.name, size: file.size, progress: 0, state: 'uploading' }]);
+    if (!accepted.length) return;
+    const guestCollectNow = Boolean(room?.settings?.collectOnly && !room?.host);
+    const expiry = normalizeExpiryChoice(uploadExpiry);
+    const queued = accepted.map((file) => ({ file, uploadId: uid() }));
+    setUploads((current) => [
+      ...current,
+      ...queued.map(({ file, uploadId }) => ({ id: uploadId, name: file.name, size: file.size, progress: 0, state: 'waiting' })),
+    ]);
+    for (const { file, uploadId } of queued) {
+      if (canceledUploads.current.has(uploadId)) {
+        canceledUploads.current.delete(uploadId);
+        continue;
+      }
+      setUploads((current) => current.map((upload) => upload.id === uploadId ? { ...upload, state: 'uploading' } : upload));
       try {
-        const result = await uploadOne(file, uploadId);
+        const result = await uploadOne(file, uploadId, expiry === '' ? {} : { expiresInMinutes: Number(expiry) });
         if (result.file) {
-          setFiles((current) => [result.file, ...current.filter((item) => item.id !== result.file.id)]);
+          if (!guestCollectNow) {
+            setFiles((current) => [result.file, ...current.filter((item) => item.id !== result.file.id)]);
+            markFresh(result.file.id);
+          }
           setRoom((current) => current ? { ...current, storage: result.storage || current.storage } : current);
-          markFresh(result.file.id);
-          addToast(`Added ${result.file.name}`);
+          addToast(guestCollectNow ? `${result.file.name} sent to the Drop Box` : `Added ${result.file.name}`);
+        } else if (result.storage) {
+          setRoom((current) => current ? { ...current, storage: result.storage } : current);
         }
         setUploads((current) => current.map((upload) => upload.id === uploadId ? { ...upload, progress: 100, state: 'done' } : upload));
         window.setTimeout(() => setUploads((current) => current.filter((upload) => upload.id !== uploadId)), 2200);
       } catch (error) {
+        if (error?.name === 'AbortError') {
+          canceledUploads.current.delete(uploadId);
+          setUploads((current) => current.filter((upload) => upload.id !== uploadId));
+          continue;
+        }
         setUploads((current) => current.map((upload) => upload.id === uploadId ? { ...upload, state: 'error', error: error.message || 'Upload failed.' } : upload));
         addToast(error.message || 'The upload did not land.', 'error');
+      } finally {
+        uploadAborters.current.delete(uploadId);
       }
     }
   }
+  handleFilesRef.current = handleFiles;
+
+  function handleCancelUpload(uploadId) {
+    canceledUploads.current.add(uploadId);
+    const abort = uploadAborters.current.get(uploadId);
+    if (abort) abort();
+    uploadAborters.current.delete(uploadId);
+    setUploads((current) => current.filter((upload) => upload.id !== uploadId));
+  }
+
+  useEffect(() => {
+    if (!selectMode) {
+      setSelectedIds((current) => current.size ? new Set() : current);
+      return;
+    }
+    const valid = new Set([...files.map((file) => file.id), ...texts.map((note) => note.id)]);
+    setSelectedIds((current) => {
+      const next = new Set([...current].filter((id) => valid.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [files, texts, selectMode]);
+
+  useEffect(() => {
+    setSelectedIds((current) => current.size ? new Set() : current);
+  }, [query, filter]);
+
+  useEffect(() => {
+    if (guestCollect) {
+      setFiles([]);
+      setTexts([]);
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      setPreviewFile(null);
+      setBulkConfirm(false);
+      setFilter('all');
+      setQuery('');
+    }
+  }, [guestCollect]);
+
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    let dragDepth = 0;
+    const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+    const onPaste = (event) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const fromItems = Array.from(clipboard.items || [])
+        .filter((item) => item.kind === 'file')
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      const fromFiles = Array.from(clipboard.files || []);
+      const incoming = fromItems.length ? fromItems : fromFiles;
+      if (!incoming.length) return;
+      event.preventDefault();
+      handleFilesRef.current?.(incoming);
+    };
+    const onDragEnter = (event) => {
+      if (!hasFiles(event)) return;
+      dragDepth += 1;
+      setIsDragging(true);
+    };
+    const onDragOver = (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      setIsDragging(true);
+    };
+    const onDragLeave = (event) => {
+      if (!hasFiles(event)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setIsDragging(false);
+    };
+    const onDrop = (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth = 0;
+      setIsDragging(false);
+      if (event.dataTransfer?.files?.length) handleFilesRef.current?.(event.dataTransfer.files);
+    };
+    window.addEventListener('paste', onPaste);
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [status]);
+
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    const onKeyDown = (event) => {
+      const target = event.target;
+      const editable = target instanceof HTMLElement && (target.matches('input, textarea, select, [contenteditable="true"]') || target.isContentEditable);
+      const meta = event.metaKey || event.ctrlKey;
+      if (!guestCollect && meta && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+        return;
+      }
+      if (event.altKey || meta) return;
+      if (event.key === 'Escape') {
+        if (document.querySelector('dialog[open]')) return;
+        if (document.activeElement === searchInputRef.current) {
+          if (query) setQuery('');
+          else searchInputRef.current?.blur();
+          event.preventDefault();
+        }
+        return;
+      }
+      if (editable || document.querySelector('dialog[open]')) return;
+      if (!guestCollect && event.key === '/') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+        return;
+      }
+      if (event.key === '?') {
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      const lower = event.key.toLowerCase();
+      if (lower === 'u') {
+        event.preventDefault();
+        fileInputRef.current?.click();
+        return;
+      }
+      if (!guestCollect && lower === 'n') {
+        event.preventDefault();
+        const input = document.getElementById('text-body');
+        input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input?.focus();
+        return;
+      }
+      if (!guestCollect && lower === 's') {
+        event.preventDefault();
+        setSelectMode((current) => !current);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [status, guestCollect, query]);
 
   async function handleDelete(file) {
     setConfirmFile(null);
@@ -829,15 +1100,17 @@ export default function App() {
     }
   }
 
-  async function handleShareText({ name, text }) {
+  async function handleShareText({ name, text, expiresInMinutes }) {
     if (sharingText) return false;
     setSharingText(true);
     try {
+      const payload = { name, text };
+      if (expiresInMinutes !== null && expiresInMinutes !== undefined) payload.expiresInMinutes = expiresInMinutes;
       const response = await fetch('/api/texts', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
-        body: JSON.stringify({ name, text }),
+        body: JSON.stringify(payload),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Could not share that text.');
@@ -862,6 +1135,122 @@ export default function App() {
     if (ok) addToast(`Copied ${note.name}`);
     else addToast('Copy is blocked here. Select the text and copy it.', 'error');
     return ok;
+  }
+
+  async function handlePinFile(file, pinned) {
+    try {
+      const response = await fetch(`/api/files/${encodeURIComponent(file.id)}/pin`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
+        body: JSON.stringify({ pinned }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not update that pin.');
+      const updated = data.file;
+      if (updated) {
+        setFiles((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+        setPreviewFile((current) => current?.id === updated.id ? { ...current, ...updated } : current);
+      }
+      addToast(pinned ? `Pinned ${file.name}` : `Unpinned ${file.name}`);
+    } catch (error) {
+      addToast(error.message || 'Could not update that pin.', 'error');
+    }
+  }
+
+  async function handlePinText(note, pinned) {
+    try {
+      const response = await fetch(`/api/texts/${encodeURIComponent(note.id)}/pin`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
+        body: JSON.stringify({ pinned }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not update that pin.');
+      const updated = data.text;
+      if (updated) {
+        setTexts((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      }
+      addToast(pinned ? `Pinned ${note.name}` : `Unpinned ${note.name}`);
+    } catch (error) {
+      addToast(error.message || 'Could not update that pin.', 'error');
+    }
+  }
+
+  async function handleCopyChecksum(file) {
+    try {
+      let hash = file.sha256;
+      if (!hash) {
+        const response = await fetch(`/api/files/${encodeURIComponent(file.id)}/checksum`, {
+          credentials: 'same-origin',
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Could not compute that checksum.');
+        hash = data.sha256 || '';
+        if (!hash) throw new Error('No checksum came back for that file.');
+        setFiles((current) => current.map((item) => item.id === file.id ? { ...item, sha256: hash } : item));
+        setPreviewFile((current) => current?.id === file.id ? { ...current, sha256: hash } : current);
+      }
+      const ok = await copyText(hash);
+      if (ok) addToast(`Copied SHA-256 for ${file.name}`);
+      else addToast('Copy is blocked here. Select the digest and copy it.', 'error');
+    } catch (error) {
+      addToast(error.message || 'Could not copy that checksum.', 'error');
+    }
+  }
+
+  async function handleBulkDelete(entries) {
+    setBulkConfirm(false);
+    const fileEntries = entries.filter((entry) => entry.type === 'file');
+    const noteEntries = entries.filter((entry) => entry.type === 'note');
+    if (!fileEntries.length && !noteEntries.length) return;
+    const ids = new Set(entries.map((entry) => entry.item.id));
+    for (const entry of entries) localDeleteIds.current.add(entry.item.id);
+    const requests = [
+      ...fileEntries.map((entry) => fetch(`/api/files/${encodeURIComponent(entry.item.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      }).then(async (response) => ({ entry, response, data: await response.json().catch(() => ({})) }))),
+      ...noteEntries.map((entry) => fetch(`/api/texts/${encodeURIComponent(entry.item.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      }).then(async (response) => ({ entry, response, data: await response.json().catch(() => ({})) }))),
+    ];
+    let results;
+    try {
+      results = await Promise.all(requests);
+    } catch {
+      for (const id of ids) localDeleteIds.current.delete(id);
+      addToast('Could not reach the room to delete those items.', 'error');
+      return;
+    }
+    let failed = 0;
+    for (const { entry, response } of results) {
+      if (!response.ok && response.status !== 404) {
+        failed += 1;
+        continue;
+      }
+      if (entry.type === 'file') setFiles((current) => current.filter((item) => item.id !== entry.item.id));
+      else setTexts((current) => current.filter((item) => item.id !== entry.item.id));
+    }
+    setSelectedIds(new Set());
+    try {
+      const storageResponse = await fetch('/api/files', { credentials: 'same-origin' });
+      const storageData = await storageResponse.json().catch(() => ({}));
+      if (storageResponse.ok && storageData.storage) {
+        setRoom((current) => current ? { ...current, storage: storageData.storage } : current);
+      }
+    } catch {
+      // The SSE reconcile will bring the storage total back.
+    }
+    if (failed) addToast(`Deleted ${entries.length - failed} items; ${failed} could not be removed.`, 'error');
+    else addToast(`Deleted ${entries.length} ${entries.length === 1 ? 'item' : 'items'}`);
+    window.setTimeout(() => {
+      for (const id of ids) localDeleteIds.current.delete(id);
+    }, 6000);
   }
 
   async function handleDeleteText(note) {
@@ -930,6 +1319,7 @@ export default function App() {
           maxFileBytes: Math.round(next.maxFileMB * 1024 * 1024),
           maxStorageBytes: Math.round(next.maxStorageMB * 1024 * 1024),
           maxTextBytes: Math.round(next.maxTextKB * 1024),
+          collectOnly: Boolean(next.collectOnly),
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -963,10 +1353,21 @@ export default function App() {
     for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
     toastTimers.current.clear();
     localDeleteIds.current.clear();
+    for (const abort of uploadAborters.current.values()) abort();
+    uploadAborters.current.clear();
+    canceledUploads.current.clear();
     setRoom(null);
     setFiles([]);
     setTexts([]);
     setUploads([]);
+    setQuery('');
+    setFilter('all');
+    setSort('newest');
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    setUploadExpiry('');
+    setShortcutsOpen(false);
+    setBulkConfirm(false);
     setConfirmFile(null);
     setConfirmText(null);
     setSettingsError('');
@@ -984,10 +1385,50 @@ export default function App() {
   const UploadQueue = features.uploadQueue?.enabled ? features.uploadQueue.Queue : null;
   const StorageMeter = features.storageMeter?.enabled ? features.storageMeter.Meter : null;
   const CopyInviteButton = features.copyInvite?.enabled ? features.copyInvite.Button : null;
+  const BoardTools = features.boardTools?.enabled ? features.boardTools.Tools : null;
+  const BulkBar = features.boardTools?.enabled ? features.boardTools.BulkBar : null;
+  const UploadOptions = features.boardTools?.enabled ? features.boardTools.UploadOptions : null;
+  const DropBoxBanner = features.boardTools?.enabled ? features.boardTools.DropBoxBanner : null;
+  const ShortcutsDialog = features.shortcuts?.enabled ? features.shortcuts.Dialog : null;
   const previewsEnabled = Boolean(PreviewDialog);
   const storage = room?.storage;
   const storageFull = Boolean(storage && storage.limitBytes > 0 && storage.usedBytes >= storage.limitBytes);
   const storageNearFull = Boolean(storage && storage.limitBytes > 0 && !storageFull && storage.usedBytes / storage.limitBytes >= 0.9);
+  const boardView = applyBoardView({ files, texts, query, filter, sort });
+  const selectedFiles = files.filter((file) => selectedIds.has(file.id));
+  const selectedTexts = texts.filter((note) => selectedIds.has(note.id));
+  const selectedEntries = [
+    ...selectedFiles.map((item) => ({ key: `file:${item.id}`, type: 'file', item })),
+    ...selectedTexts.map((item) => ({ key: `note:${item.id}`, type: 'note', item })),
+  ];
+  const selectedCount = selectedEntries.length;
+  const selectedFileCount = selectedFiles.length;
+  const allSelected = boardView.entries.length > 0 && boardView.entries.every((entry) => selectedIds.has(entry.item.id));
+  const bundleHref = selectedFileCount > 0
+    ? `/api/files/bundle?ids=${encodeURIComponent(selectedFiles.map((file) => file.id).join(','))}`
+    : '#';
+  const bulkItems = bulkConfirm ? selectedEntries : [];
+  const clearFilters = () => { setQuery(''); setFilter('all'); };
+  const toggleSelected = (id) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectMode = () => setSelectMode((current) => !current);
+  const selectAllVisible = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds(new Set(boardView.entries.map((entry) => entry.item.id)));
+  };
+  const exitSelection = () => {
+    setSelectedIds(new Set());
+    setSelectMode(false);
+  };
 
   return (
     <div className="app-shell">
@@ -1022,7 +1463,15 @@ export default function App() {
         <main className="site-main">
           <div className={`board-layout ${room?.host ? 'with-invite' : ''}`}>
             <div className="board-main">
-              <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} />
+              {isCollectMode && DropBoxBanner ? <DropBoxBanner host={Boolean(room?.host)} /> : null}
+              <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} inputRef={fileInputRef} />
+              {UploadOptions ? (
+                <UploadOptions
+                  value={uploadExpiry}
+                  onChange={(value) => setUploadExpiry(normalizeExpiryChoice(value))}
+                  showTextHint={!guestCollect}
+                />
+              ) : null}
               {storageFull ? (
                 <div className="full-banner sticker-card" role="status">
                   <IconAlert width="22" height="22" />
@@ -1040,30 +1489,84 @@ export default function App() {
                   </div>
                 </div>
               ) : null}
-              {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} /> : null}
-              <TextComposer onShare={handleShareText} maxTextBytes={room?.limits?.maxTextBytes || 8192} sharing={sharingText} />
-              <div className="board-head">
-                <div>
-                  <p className="eyebrow">{room?.host ? 'THE HOUSE BOARD' : 'SHARED ON THE HOUSE WI-FI'}</p>
-                  <h2>On the board <span className="count-chip">{files.length + texts.length}</span></h2>
-                </div>
-                {StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
-              </div>
-              {texts.length ? (
-                <div className="file-grid text-grid">
-                  {texts.map((note) => (
-                    <TextCard key={note.id} note={note} onDelete={setConfirmText} onCopy={handleCopyText} isNew={freshIds.has(note.id)} />
-                  ))}
-                </div>
+              {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} onCancel={handleCancelUpload} /> : null}
+              {!guestCollect ? (
+                <>
+                  <TextComposer onShare={handleShareText} maxTextBytes={room?.limits?.maxTextBytes || 8192} sharing={sharingText} />
+                  <div className="board-head">
+                    <div>
+                      <p className="eyebrow">{room?.host ? 'THE HOUSE BOARD' : 'SHARED ON THE HOUSE WI-FI'}</p>
+                      <h2>On the board <span className="count-chip">{boardView.totalCount}</span></h2>
+                    </div>
+                    {StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
+                  </div>
+                  {BoardTools ? (
+                    <BoardTools
+                      query={query}
+                      setQuery={setQuery}
+                      filter={filter}
+                      setFilter={setFilter}
+                      sort={sort}
+                      setSort={setSort}
+                      matchedCount={boardView.matchedCount}
+                      totalCount={boardView.totalCount}
+                      isFiltered={boardView.isFiltered}
+                      selectMode={selectMode}
+                      onToggleSelectMode={toggleSelectMode}
+                      onOpenShortcuts={() => setShortcutsOpen(true)}
+                      searchInputRef={searchInputRef}
+                    />
+                  ) : null}
+                  {BulkBar && selectMode ? (
+                    <BulkBar
+                      selectedCount={selectedCount}
+                      selectedFileCount={selectedFileCount}
+                      allSelected={allSelected}
+                      onSelectAll={selectAllVisible}
+                      onClear={exitSelection}
+                      onDelete={() => { if (selectedCount > 0) setBulkConfirm(true); }}
+                      bundleHref={bundleHref}
+                    />
+                  ) : null}
+                  {boardView.matchedCount > 0 ? (
+                    <div className="file-grid board-stream">
+                      {boardView.entries.map((entry) => (
+                        entry.type === 'note' ? (
+                          <TextCard
+                            key={entry.key}
+                            note={entry.item}
+                            onDelete={setConfirmText}
+                            onCopy={handleCopyText}
+                            onPin={handlePinText}
+                            isNew={freshIds.has(entry.item.id)}
+                            selectable={selectMode}
+                            selected={selectedIds.has(entry.item.id)}
+                            onToggleSelect={toggleSelected}
+                          />
+                        ) : (
+                          <FileCard
+                            key={entry.key}
+                            file={entry.item}
+                            onPreview={setPreviewFile}
+                            onDelete={setConfirmFile}
+                            onPin={handlePinFile}
+                            onCopyChecksum={handleCopyChecksum}
+                            previewsEnabled={previewsEnabled}
+                            isNew={freshIds.has(entry.item.id)}
+                            selectable={selectMode}
+                            selected={selectedIds.has(entry.item.id)}
+                            onToggleSelect={toggleSelected}
+                          />
+                        )
+                      ))}
+                    </div>
+                  ) : boardView.totalCount > 0 ? (
+                    <EmptySearch onClear={clearFilters} />
+                  ) : (
+                    <EmptyBoard />
+                  )}
+                </>
               ) : null}
-              {files.length ? (
-                <div className="file-grid">
-                  {files.map((file) => (
-                    <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} isNew={freshIds.has(file.id)} />
-                  ))}
-                </div>
-              ) : null}
-              {!files.length && !texts.length ? <EmptyBoard /> : null}
             </div>
             {room?.host ? (
               <div className="side-stack">
@@ -1084,21 +1587,30 @@ export default function App() {
             ) : null}
           </div>
           <footer className="site-footer">
-            <span><IconLock width="16" height="16" /> House Wi-Fi only. No cloud, no account, no upload to the internet.</span>
-            <span>Anyone in the room can add, copy, or remove files and text.</span>
+            {guestCollect ? (
+              <span><IconLock width="16" height="16" /> Drop Box mode: uploads go to the host only. The board and shared text are hidden.</span>
+            ) : (
+              <>
+                <span><IconLock width="16" height="16" /> House Wi-Fi only. No cloud, no account, no upload to the internet.</span>
+                <span>{isCollectMode ? 'Drop Box is on: guests can upload only. Your board stays visible to you.' : 'Anyone in the room can add, copy, or remove files and text.'}</span>
+              </>
+            )}
           </footer>
         </main>
       ) : null}
 
       <ConfirmDialog
         item={confirmFile || confirmText}
+        items={bulkItems}
         kind={confirmText ? 'text' : 'file'}
-        onCancel={() => { setConfirmFile(null); setConfirmText(null); }}
-        onConfirm={(item) => {
-          if (confirmText) {
-            handleDeleteText(item);
+        onCancel={() => { setConfirmFile(null); setConfirmText(null); setBulkConfirm(false); }}
+        onConfirm={(target) => {
+          if (bulkConfirm) {
+            handleBulkDelete(target);
+          } else if (confirmText) {
+            handleDeleteText(target);
           } else {
-            handleDelete(item);
+            handleDelete(target);
           }
         }}
       />
@@ -1107,7 +1619,12 @@ export default function App() {
           file={previewFile}
           onClose={() => setPreviewFile(null)}
           onDelete={(file) => { setPreviewFile(null); setConfirmFile(file); }}
+          onPin={handlePinFile}
+          onCopyChecksum={handleCopyChecksum}
         />
+      ) : null}
+      {ShortcutsDialog ? (
+        <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} guestCollect={guestCollect} />
       ) : null}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>

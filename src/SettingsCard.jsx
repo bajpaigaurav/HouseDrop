@@ -25,6 +25,7 @@ export function SettingsCard({ settings, storage, saving, error, onSave }) {
   const [maxFileMB, setMaxFileMB] = useState(fromBytes(settings?.maxFileBytes, 1024 * 1024));
   const [maxStorageMB, setMaxStorageMB] = useState(fromBytes(settings?.maxStorageBytes, 1024 * 1024));
   const [maxTextKB, setMaxTextKB] = useState(fromBytes(settings?.maxTextBytes, 1024));
+  const [collectOnly, setCollectOnly] = useState(Boolean(settings?.collectOnly));
   const [localError, setLocalError] = useState('');
   const [savedNote, setSavedNote] = useState('');
 
@@ -33,6 +34,7 @@ export function SettingsCard({ settings, storage, saving, error, onSave }) {
     setMaxFileMB(fromBytes(settings?.maxFileBytes, 1024 * 1024));
     setMaxStorageMB(fromBytes(settings?.maxStorageBytes, 1024 * 1024));
     setMaxTextKB(fromBytes(settings?.maxTextBytes, 1024));
+    setCollectOnly(Boolean(settings?.collectOnly));
   }, [settings]);
 
   const activePreset = PRESETS.some((preset) => preset.minutes === toNumber(autoMinutes, -1));
@@ -58,6 +60,7 @@ export function SettingsCard({ settings, storage, saving, error, onSave }) {
       maxFileMB: fileMB,
       maxStorageMB: storageMB,
       maxTextKB: textKB,
+      collectOnly,
     });
     if (ok) setSavedNote('Saved for the whole room.');
     else setLocalError('');
@@ -70,9 +73,21 @@ export function SettingsCard({ settings, storage, saving, error, onSave }) {
         <IconClock width="22" height="22" />
       </div>
       <h2>Keep the drop yours.</h2>
-      <p className="settings-copy">Changes apply to new files and text. Existing items keep their own timer and bytes.</p>
-      <form className="settings-form" onSubmit={submit}>
-        <fieldset className="preset-field">
+       <p className="settings-copy">Changes apply to new files and text. Existing items keep their own timer and bytes.</p>
+       <form className="settings-form" onSubmit={submit}>
+         <label className="dropbox-toggle" htmlFor="collect-only">
+           <input
+             id="collect-only"
+             type="checkbox"
+             checked={collectOnly}
+             onChange={(event) => setCollectOnly(event.target.checked)}
+           />
+           <span className="dropbox-toggle-copy">
+             <strong>Drop Box mode</strong>
+             <small>Guests can upload files only. The board, previews, downloads and shared text stay hidden from them.</small>
+           </span>
+         </label>
+         <fieldset className="preset-field">
           <legend>Auto-delete new items</legend>
           <div className="preset-row">
             {PRESETS.map((preset) => (

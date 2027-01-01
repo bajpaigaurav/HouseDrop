@@ -210,6 +210,41 @@ export function IconMoon(props) {
   );
 }
 
+export function IconSearch(props) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m16 16 5 5" />
+    </svg>
+  );
+}
+
+export function IconPin(props) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" />
+      <path d="M12 14v6" />
+    </svg>
+  );
+}
+
+export function IconHash(props) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M10 4 8 20M16 4l-2 16M5 9h15M4 15h15" />
+    </svg>
+  );
+}
+
+export function IconKeyboard(props) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+      <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01M8 16h8" />
+    </svg>
+  );
+}
+
 export function IconEye(props) {
   return (
     <svg {...baseProps} {...props}>

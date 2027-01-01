@@ -3,6 +3,8 @@ import { ThemeToggle } from './features/theme.jsx';
 import { UploadQueue } from './features/upload-queue.jsx';
 import { StorageMeter } from './features/storage-meter.jsx';
 import { CopyInviteButton } from './features/invite-copy.jsx';
+import { BoardTools, BulkBar, UploadOptions, DropBoxBanner } from './features/board-tools.jsx';
+import { ShortcutsDialog } from './features/shortcuts.jsx';
 
 export const features = {
   preview: {
@@ -29,5 +31,18 @@ export const features = {
     enabled: true,
     Button: CopyInviteButton,
     cutHint: 'delete src/features/invite-copy.jsx and the copyInvite import and entry in src/features.js',
+  },
+  boardTools: {
+    enabled: true,
+    Tools: BoardTools,
+    BulkBar,
+    UploadOptions,
+    DropBoxBanner,
+    cutHint: 'delete src/features/board-tools.jsx and the boardTools import and entry in src/features.js',
+  },
+  shortcuts: {
+    enabled: true,
+    Dialog: ShortcutsDialog,
+    cutHint: 'delete src/features/shortcuts.jsx and the shortcuts import and entry in src/features.js',
   },
 };
