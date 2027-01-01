@@ -1,0 +1,4 @@
+PASS board-view-invariants: 7964 checks over 10*7*7 board views plus normalizers
+FAIL board-view-search: counts for {"query":"alpha","filter":"all"} were 4/3, expected 1/1
+PASS board-view-sort: 4971 checks over 10*7*7 board views plus normalizers
+PASS expiry-choice: 26 checks over 10*7*7 board views plus normalizers

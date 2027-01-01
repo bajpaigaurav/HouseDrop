@@ -1,0 +1,3 @@
+FAIL collect-mode-precondition: guest file list must be empty with collectOnly=true in Drop Box mode
+FAIL file-transition-postconditions: first GET must increment downloads to 1
+FAIL room-state-invariant: download count or checksum did not survive restart

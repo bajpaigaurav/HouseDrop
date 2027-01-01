@@ -33,3 +33,54 @@ ts	id	event	commit	hash	note	result
 2027-01-01T02:49:14Z	waived-src-clipboard-js	waive	6083fa8		Browser clipboard fallback with DOM side effects; verified by the browser copy proof in the text-share evidence.	waived
 2027-01-01T02:56:36Z	waived-src-styles-css	waive	6083fa8		Styles for the text composer and text cards; no state logic, verified by 100x shots text-share (0 broken, 0 weak).	waived
 2027-01-01T04:31:30Z	waived-src-settingscard-jsx	waive	8d82b76		Presentational host settings form; server enforces host-only settings, validation and persistence; verified by test/server.test.mjs, browser proof and 100x shots v2.	waived
+2027-01-01T10:40:50Z	board-view-invariants	add	e6b2d87	6d2c8f8f2f23ee74	Every board view returns each matching file and text at most once with a type-qualified key, keeps source arrays unchanged, and reports counts that add up to the entries it returns.	unchecked
+2027-01-01T10:40:50Z	board-view-search	add	e6b2d87	6d2c8f8f2f23ee74	A board view includes exactly the files and texts allowed by the normalized filter that contain every query term, and no other entries.	unchecked
+2027-01-01T10:40:50Z	board-view-sort	add	e6b2d87	6d2c8f8f2f23ee74	A board view orders pinned entries before unpinned entries and orders each pinned or unpinned group by the chosen sort with id tie-breaks, deterministically.	unchecked
+2027-01-01T10:40:50Z	expiry-choice	add	e6b2d87	6585eff58d95972f	Expiry choices normalize only to known option values, invalid input becomes room default, zero means never, and empty means the room default.	unchecked
+2027-01-01T10:40:50Z	collect-mode-precondition	add	e6b2d87	cdebca816d66f723	While Drop Box mode is on, guests can upload and receive no board entries or board SSE payloads, and every read or mutation other than upload returns COLLECT_ONLY.	unchecked
+2027-01-01T10:40:51Z	file-transition-postconditions	add	e6b2d87	e83142251e06ee27	Uploads report SHA-256 and valid expiry; pin changes only pinned; GET downloads increment receipts once; aborted uploads leave no file or reservation; and ZIP bundles contain the selected files with unique names.	unchecked
+2027-01-01T10:40:51Z	room-state-invariant	add	e6b2d87	bd137975c79d24f7	Room storage totals equal the sum of file sizes within the limit with unique ids, and collectOnly, pins, receipts and checksums survive restart.	unchecked
+2027-01-01T10:40:51Z	waived-src-features-board-tools-jsx	waive	e6b2d87		Presentational board toolbar, bulk bar, upload expiry select and Drop Box banner; no standalone state or pure logic, verified by 100x shots and browser proofs.	waived
+2027-01-01T10:40:51Z	waived-src-features-shortcuts-jsx	waive	e6b2d87		Presentational keyboard-shortcuts dialog with focus trap; verified by browser keyboard proof and 100x shots shortcuts state.	waived
+2027-01-01T10:42:26Z	quota-invariant	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:42:26Z	reserve-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:42:27Z	commit-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:42:27Z	cancel-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:42:28Z	delete-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:42:28Z	session-token-validity	run	e6b2d87	58c2eb6d9082ce8e	exit 0, 0.1 s	holds
+2027-01-01T10:42:28Z	board-view-invariants	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:42:28Z	board-view-search	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:42:28Z	board-view-sort	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:42:28Z	expiry-choice	run	e6b2d87	6585eff58d95972f	exit 0, 0.1 s	holds
+2027-01-01T10:42:28Z	collect-mode-precondition	run	e6b2d87	cdebca816d66f723	exit 0, 5.6 s	holds
+2027-01-01T10:42:34Z	file-transition-postconditions	run	e6b2d87	e83142251e06ee27	exit 0, 5.6 s	holds
+2027-01-01T10:42:40Z	room-state-invariant	run	e6b2d87	bd137975c79d24f7	exit 0, 5.5 s	holds
+2027-01-01T10:43:05Z	session-token-validity	sync	e6b2d87	58c2eb6d9082ce8e	server/auth.js is unchanged from HEAD; re-ran node verify/session-check.mjs and it passed with the new Rust changes in place.	holds
+2027-01-01T10:55:22Z	quota-invariant	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:22Z	reserve-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:22Z	commit-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:23Z	cancel-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:23Z	delete-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:24Z	session-token-validity	run	e6b2d87	58c2eb6d9082ce8e	exit 0, 0.1 s	holds
+2027-01-01T10:55:24Z	board-view-invariants	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:24Z	board-view-search	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:24Z	board-view-sort	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:24Z	expiry-choice	run	e6b2d87	6585eff58d95972f	exit 0, 0.1 s	holds
+2027-01-01T10:55:24Z	collect-mode-precondition	run	e6b2d87	cfcbd0a22a89cbc9	exit 0, 5.6 s	holds
+2027-01-01T10:55:30Z	file-transition-postconditions	run	e6b2d87	1f90db2a2df4f9fc	exit 0, 5.5 s	holds
+2027-01-01T10:55:35Z	room-state-invariant	run	e6b2d87	bd137975c79d24f7	exit 0, 5.5 s	holds
+2027-01-01T10:55:51Z	collect-mode-precondition	sync	e6b2d87	cfcbd0a22a89cbc9	Removed the unused sha256_hex helper from rust/src/app.rs; rebuilt release and reran node verify/feature-proof.mjs (all checks pass).	holds
+2027-01-01T10:55:51Z	file-transition-postconditions	sync	e6b2d87	1f90db2a2df4f9fc	Removed the unused sha256_hex helper from rust/src/app.rs; rebuilt release and reran node verify/feature-proof.mjs (all checks pass).	holds
+2027-01-01T10:55:52Z	quota-invariant	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:52Z	reserve-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:53Z	commit-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:53Z	cancel-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:54Z	delete-transition	run	e6b2d87	923141a31b8ccfcd	exit 0, 0.5 s	holds
+2027-01-01T10:55:54Z	session-token-validity	run	e6b2d87	58c2eb6d9082ce8e	exit 0, 0.1 s	holds
+2027-01-01T10:55:54Z	board-view-invariants	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:54Z	board-view-search	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:54Z	board-view-sort	run	e6b2d87	6d2c8f8f2f23ee74	exit 0, 0.1 s	holds
+2027-01-01T10:55:54Z	expiry-choice	run	e6b2d87	6585eff58d95972f	exit 0, 0.1 s	holds
+2027-01-01T10:55:54Z	collect-mode-precondition	run	e6b2d87	cfcbd0a22a89cbc9	exit 0, 5.6 s	holds
+2027-01-01T10:56:00Z	file-transition-postconditions	run	e6b2d87	1f90db2a2df4f9fc	exit 0, 5.5 s	holds
+2027-01-01T10:56:05Z	room-state-invariant	run	e6b2d87	bd137975c79d24f7	exit 0, 5.6 s	holds

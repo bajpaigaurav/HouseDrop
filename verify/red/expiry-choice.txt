@@ -1,0 +1,4 @@
+PASS board-view-invariants: 4240 checks over 10*7*7 board views plus normalizers
+PASS board-view-search: 3080 checks over 10*7*7 board views plus normalizers
+PASS board-view-sort: 1485 checks over 10*7*7 board views plus normalizers
+FAIL expiry-choice: expiry choice 0 must map to finite 0

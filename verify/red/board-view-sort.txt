@@ -1,0 +1,4 @@
+PASS board-view-invariants: 4240 checks over 10*7*7 board views plus normalizers
+PASS board-view-search: 3080 checks over 10*7*7 board views plus normalizers
+FAIL board-view-sort: newest sort placed file:f1 (2027-01-01T10:00:00Z) before note:n3 (2027-01-01T10:01:00Z)
+PASS expiry-choice: 26 checks over 10*7*7 board views plus normalizers

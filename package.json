@@ -17,8 +17,9 @@
     "start:node": "node server/index.js",
     "test": "node --test",
     "test:rust": "cargo test --manifest-path rust/Cargo.toml",
-    "verify": "node verify/check.mjs && node verify/session-check.mjs",
-    "check": "npm run build && npm run test && npm run verify"
+    "test:feature": "npm run build:rust && node verify/feature-proof.mjs",
+    "verify": "node verify/check.mjs && node verify/session-check.mjs && node verify/board-view-check.mjs",
+    "check": "npm run build:rust && npm run build && npm run test && npm run verify && node verify/feature-proof.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",

@@ -1,0 +1,4 @@
+FAIL board-view-invariants: view totals must equal the source board
+PASS board-view-search: 3080 checks over 10*7*7 board views plus normalizers
+PASS board-view-sort: 1485 checks over 10*7*7 board views plus normalizers
+PASS expiry-choice: 26 checks over 10*7*7 board views plus normalizers
