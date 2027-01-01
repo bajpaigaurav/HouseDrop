@@ -2,11 +2,11 @@ use crate::auth::{
     create_session, sanitize_device_name, sanitize_filename, sanitize_mime, safe_compare,
     verify_session,
 };
-use crate::config::{Config, VERSION};
+use crate::config::{Config, MAX_AUTO_DELETE_MINUTES, VERSION};
 use crate::store::{expires_at_from, FileRecord, RoomError, Store, TextRecord};
 use async_stream::stream;
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Path as AxumPath, Request, State};
+use axum::extract::{ConnectInfo, Path as AxumPath, Query, Request, State};
 use axum::http::header::{self, HeaderName};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -17,8 +17,10 @@ use axum::Router;
 use base64::Engine;
 use futures_util::StreamExt;
 use qrcode::QrCode;
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Component, Path as FsPath, PathBuf};
@@ -31,7 +33,11 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const PDF_PREVIEW_POLICY: &str = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+const MAX_BUNDLE_FILES: usize = 50;
+const MAX_BUNDLE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const X_HOUSEDROP: HeaderName = HeaderName::from_static("x-housedrop");
+const X_EXPIRES_MINUTES: HeaderName = HeaderName::from_static("x-expires-minutes");
 
 #[derive(Clone, Debug)]
 pub struct Auth {
@@ -193,6 +199,16 @@ fn preview_info(name: &str) -> Option<(&'static str, &'static str)> {
         ".gif" => Some(("image", "image/gif")),
         ".webp" => Some(("image", "image/webp")),
         ".avif" => Some(("image", "image/avif")),
+        ".mp4" | ".m4v" => Some(("video", "video/mp4")),
+        ".webm" => Some(("video", "video/webm")),
+        ".mov" => Some(("video", "video/quicktime")),
+        ".mp3" => Some(("audio", "audio/mpeg")),
+        ".m4a" => Some(("audio", "audio/mp4")),
+        ".wav" => Some(("audio", "audio/wav")),
+        ".ogg" | ".oga" => Some(("audio", "audio/ogg")),
+        ".flac" => Some(("audio", "audio/flac")),
+        ".aac" => Some(("audio", "audio/aac")),
+        ".pdf" => Some(("pdf", "application/pdf")),
         ".txt" | ".md" | ".markdown" | ".json" | ".csv" | ".tsv" | ".log" | ".yml" | ".yaml"
         | ".xml" | ".ini" | ".conf" | ".js" | ".mjs" | ".ts" | ".tsx" | ".jsx" | ".css"
         | ".html" | ".htm" | ".sh" | ".env" | ".toml" => Some(("text", "text/plain; charset=utf-8")),
@@ -213,6 +229,10 @@ fn public_file(file: &FileRecord) -> Value {
         "preview": preview.map(|(kind, _)| kind),
         "downloadUrl": format!("/api/files/{}/download", file.id),
         "previewUrl": preview.map(|_| format!("/api/files/{}/preview", file.id)),
+        "sha256": file.sha256,
+        "pinned": file.pinned,
+        "downloads": file.downloads,
+        "lastDownloadedAt": file.last_downloaded_at,
     })
 }
 
@@ -225,6 +245,7 @@ fn public_text(note: &TextRecord) -> Value {
         "createdAt": note.created_at,
         "author": if note.author.is_empty() { "Unknown device" } else { note.author.as_str() },
         "expiresAt": note.expires_at,
+        "pinned": note.pinned,
     })
 }
 
@@ -331,6 +352,97 @@ fn require_writer(state: &AppState, headers: &HeaderMap, remote: IpAddr) -> Resu
     let auth = require_auth(state, headers, remote)?;
     guard_mutation(headers)?;
     Ok(auth)
+}
+
+fn require_board_read(state: &AppState, auth: &Auth) -> Result<(), ApiError> {
+    if !auth.host && state.store.collect_only() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "COLLECT_ONLY",
+            "Drop Box mode is on. Guests can upload files only.",
+        ));
+    }
+    Ok(())
+}
+
+fn upload_expiry_minutes(headers: &HeaderMap) -> Result<Option<u64>, ApiError> {
+    let Some(raw) = headers.get(&X_EXPIRES_MINUTES) else {
+        return Ok(None);
+    };
+    let raw = raw
+        .to_str()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "EXPIRY_INVALID", "Expiry must be a whole number of minutes."))?;
+    let value: u64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "EXPIRY_INVALID", "Expiry must be a whole number of minutes."))?;
+    if value > MAX_AUTO_DELETE_MINUTES {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "EXPIRY_INVALID",
+            "Expiry must be between 0 and 525600 minutes.",
+        ));
+    }
+    Ok(Some(value))
+}
+
+fn body_expiry_minutes(body: &Value) -> Result<Option<u64>, ApiError> {
+    let Some(value) = body.get("expiresInMinutes") else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let value = value
+        .as_u64()
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "EXPIRY_INVALID", "Expiry must be a whole number of minutes."))?;
+    if value > MAX_AUTO_DELETE_MINUTES {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "EXPIRY_INVALID",
+            "Expiry must be between 0 and 525600 minutes.",
+        ));
+    }
+    Ok(Some(value))
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+async fn compute_file_sha256(path: &FsPath) -> Result<String, ApiError> {
+    let mut handle = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "That file is missing from the board."))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let read = handle
+            .read(&mut buffer)
+            .await
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "READ_FAILED", "Could not read that file."))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex_encode(&hasher.finalize()))
+}
+
+fn event_is_board_data(data: &str) -> bool {
+    match serde_json::from_str::<Value>(data) {
+        Ok(value) => matches!(
+            value.get("type").and_then(Value::as_str),
+            Some("file-added" | "file-updated" | "file-removed" | "text-added" | "text-updated" | "text-removed")
+        ),
+        Err(_) => false,
+    }
 }
 
 fn check_rate(map: &Arc<Mutex<HashMap<String, Attempt>>>, key: &str, limit: usize, window_ms: u64) -> (bool, u64) {
@@ -538,6 +650,40 @@ fn percent_encode_component(value: &str) -> String {
     output
 }
 
+fn unique_zip_name(name: &str, used: &mut HashSet<String>) -> String {
+    let base = sanitize_filename(name);
+    let base = if base.is_empty() { "file".to_string() } else { base };
+    let (stem, ext) = match base.rfind('.') {
+        Some(index) if index > 0 && index + 1 < base.len() => (&base[..index], Some(&base[index + 1..])),
+        _ => (base.as_str(), None),
+    };
+    let mut candidate = base.clone();
+    let mut index = 2u32;
+    while !used.insert(candidate.clone()) {
+        candidate = match ext {
+            Some(ext) => format!("{stem} ({index}).{ext}"),
+            None => format!("{stem} ({index})"),
+        };
+        index += 1;
+    }
+    candidate
+}
+
+fn build_bundle_zip(destination: &FsPath, entries: &[(String, PathBuf)]) -> Result<(), String> {
+    let file = std::fs::File::create(destination).map_err(|error| format!("create bundle: {error}"))?;
+    let mut writer = zip::ZipWriter::new(std::io::BufWriter::new(file));
+    let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut used = HashSet::new();
+    for (name, path) in entries {
+        let zip_name = unique_zip_name(name, &mut used);
+        writer.start_file(zip_name, options).map_err(|error| format!("add bundle entry: {error}"))?;
+        let mut source = std::fs::File::open(path).map_err(|error| format!("open bundle entry: {error}"))?;
+        std::io::copy(&mut source, &mut writer).map_err(|error| format!("write bundle entry: {error}"))?;
+    }
+    writer.finish().map_err(|error| format!("finish bundle: {error}"))?;
+    Ok(())
+}
+
 fn content_disposition(filename: &str, disposition: &str) -> String {
     let safe = sanitize_filename(filename);
     let ascii: String = safe
@@ -669,18 +815,54 @@ fn content_type_for_path(path: &FsPath) -> &'static str {
     }
 }
 
-async fn security_headers(req: Request, next: Next) -> Response {
-    let is_api = req.uri().path().starts_with("/api");
+fn host_is_loopback(headers: &HeaderMap) -> bool {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    host == "localhost"
+        || host.starts_with("localhost:")
+        || host == "127.0.0.1"
+        || host.starts_with("127.0.0.1:")
+        || host == "[::1]"
+        || host.starts_with("[::1]:")
+}
+
+async fn security_headers(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let is_api = path.starts_with("/api");
+    let trustworthy_origin = state.tls || request_is_https(req.headers()) || host_is_loopback(req.headers());
+    let is_pdf_preview = path.starts_with("/api/files/")
+        && path.ends_with("/preview")
+        && (req.method() == Method::GET || req.method() == Method::HEAD);
     let mut response = next.run(req).await;
+    let is_pdf_response = is_pdf_preview
+        && response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.starts_with("application/pdf"))
+            .unwrap_or(false);
     let headers = response.headers_mut();
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert("permissions-policy", HeaderValue::from_static("camera=(), microphone=(), geolocation=()"));
     headers.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
-    headers.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    if trustworthy_origin {
+        headers.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    }
     headers.insert("x-permitted-cross-domain-policies", HeaderValue::from_static("none"));
-    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CONTENT_SECURITY_POLICY));
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(if is_pdf_response {
+        PDF_PREVIEW_POLICY
+    } else {
+        CONTENT_SECURITY_POLICY
+    }));
+    if is_pdf_response {
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+    }
     if is_api {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
@@ -694,17 +876,21 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/session/logout", post(session_logout))
         .route("/api/room", get(room_info))
         .route("/api/files", get(list_files).post(upload_file))
+        .route("/api/files/bundle", get(bundle_files))
         .route("/api/files/{id}", axum::routing::delete(delete_file))
         .route("/api/files/{id}/restore", post(restore_file))
         .route("/api/files/{id}/download", get(download_file).head(download_file))
         .route("/api/files/{id}/preview", get(preview_file).head(preview_file))
+        .route("/api/files/{id}/checksum", get(file_checksum))
+        .route("/api/files/{id}/pin", post(pin_file))
         .route("/api/texts", get(list_texts).post(share_text))
         .route("/api/texts/{id}", axum::routing::delete(delete_text))
+        .route("/api/texts/{id}/pin", post(pin_text))
         .route("/api/host/settings", get(get_settings).post(update_settings))
         .route("/api/host/rotate-pin", post(rotate_pin))
         .route("/api/events", get(events))
         .fallback(static_handler)
-        .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn_with_state(state.clone(), security_headers))
         .with_state(state)
 }
 
@@ -818,7 +1004,14 @@ async fn room_info(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo
 }
 
 async fn list_files(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_auth(&state, &headers, addr.ip())?;
+    let auth = require_auth(&state, &headers, addr.ip())?;
+    if !auth.host && state.store.collect_only() {
+        return Ok(json_response(StatusCode::OK, json!({
+            "files": [],
+            "storage": state.store.storage_snapshot(),
+            "collectOnly": true,
+        })));
+    }
     let files: Vec<Value> = state.store.list_files().iter().map(public_file).collect();
     Ok(json_response(StatusCode::OK, json!({"files": files, "storage": state.store.storage_snapshot()})))
 }
@@ -841,6 +1034,7 @@ async fn upload_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
     if !allowed {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_UPLOADS", "Too many uploads from this device. Wait a minute and try again.").with_retry(retry));
     }
+    let expiry_minutes = upload_expiry_minutes(req.headers())?;
     let filename = upload_filename(req.headers());
     let mime_header = req
         .headers()
@@ -873,6 +1067,7 @@ async fn upload_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
             reserved = length;
         }
         let mut handle = tokio::fs::File::create(&temp).await.map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "UPLOAD_FAILED", format!("Could not create the file: {error}")))?;
+        let mut hasher = Sha256::new();
         let mut body = req.into_body().into_data_stream();
         while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "UPLOAD_INTERRUPTED", "The upload stopped before it finished."))?;
@@ -887,6 +1082,7 @@ async fn upload_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
             if let Err(error) = handle.write_all(&chunk).await {
                 return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "UPLOAD_FAILED", format!("Could not write the file: {error}")));
             }
+            hasher.update(&chunk);
             written += len;
         }
         let _ = handle.flush().await;
@@ -907,6 +1103,7 @@ async fn upload_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
             return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "UPLOAD_FAILED", format!("Could not finish the file: {error}")));
         }
         let now = iso_now();
+        let expire_minutes = expiry_minutes.unwrap_or(state.store.settings_snapshot().auto_delete_minutes);
         let record = FileRecord {
             id,
             name: filename,
@@ -914,7 +1111,11 @@ async fn upload_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
             mime,
             uploaded_at: now,
             uploader: auth.label,
-            expires_at: expires_at_from(state.store.settings_snapshot().auto_delete_minutes, now_ms() as i64),
+            expires_at: expires_at_from(expire_minutes, now_ms() as i64),
+            sha256: Some(hex_encode(&hasher.finalize())),
+            pinned: false,
+            downloads: 0,
+            last_downloaded_at: None,
         };
         if let Err(error) = state.store.commit_file(record.clone()) {
             let _ = tokio::fs::remove_file(&file_path).await;
@@ -944,8 +1145,153 @@ fn map_not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "That file was not found.")
 }
 
+#[derive(Deserialize)]
+struct BundleQuery {
+    ids: Option<String>,
+}
+
+async fn bundle_files(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(query): Query<BundleQuery>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let Some(auth) = auth_from_headers(&state, req.headers(), addr.ip()) else {
+        return Ok(redirect_to_app());
+    };
+    require_board_read(&state, &auth)?;
+    let raw = query.ids.unwrap_or_default();
+    if raw.trim().is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "EMPTY_BUNDLE", "Choose at least one file to bundle."));
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let id = part.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if ids.iter().any(|existing| existing == id) {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "DUPLICATE_SELECTION", "Each file can only be bundled once."));
+        }
+        ids.push(id.to_string());
+    }
+    if ids.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "EMPTY_BUNDLE", "Choose at least one file to bundle."));
+    }
+    if ids.len() > MAX_BUNDLE_FILES {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "BUNDLE_TOO_LARGE",
+            format!("A bundle can hold at most {MAX_BUNDLE_FILES} files."),
+        ));
+    }
+    let mut entries: Vec<(String, PathBuf)> = Vec::with_capacity(ids.len());
+    let mut total: u64 = 0;
+    for id in &ids {
+        let Some(file) = state.store.get_file(id) else {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "One of those files is no longer on the board."));
+        };
+        let Some(path) = state.store.file_path(&file.id) else {
+            return Err(map_not_found());
+        };
+        total = total.checked_add(file.size).ok_or_else(|| {
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "BUNDLE_TOO_LARGE", "That bundle is too large.")
+        })?;
+        if total > MAX_BUNDLE_BYTES {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "BUNDLE_TOO_LARGE",
+                "A bundle can hold at most 2 GiB.",
+            ));
+        }
+        entries.push((file.name.clone(), path));
+    }
+    let tmp_path = state.cfg.data_dir.join("tmp").join(format!("bundle-{}.zip", Uuid::new_v4()));
+    let destination = tmp_path.clone();
+    let build = tokio::task::spawn_blocking(move || build_bundle_zip(&destination, &entries)).await;
+    let build = match build {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err("bundle task stopped".into()),
+    };
+    if let Err(error) = build {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "BUNDLE_FAILED", format!("Could not build that bundle: {error}")));
+    }
+    let metadata = match tokio::fs::metadata(&tmp_path).await {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "BUNDLE_FAILED", format!("Could not read that bundle: {error}")));
+        }
+    };
+    let handle = match tokio::fs::File::open(&tmp_path).await {
+        Ok(handle) => handle,
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "BUNDLE_FAILED", format!("Could not open that bundle: {error}")));
+        }
+    };
+    let cleanup = tmp_path.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(300)).await;
+        let _ = tokio::fs::remove_file(cleanup).await;
+    });
+    let stream = ReaderStream::with_capacity(handle, 256 * 1024);
+    let mut response = Response::new(Body::from_stream(stream));
+    *response.status_mut() = StatusCode::OK;
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    if let Ok(value) = HeaderValue::from_str(&content_disposition("housedrop-bundle.zip", "attachment")) {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(value) = HeaderValue::from_str(&metadata.len().to_string()) {
+        headers.insert(header::CONTENT_LENGTH, value);
+    }
+    Ok(response)
+}
+
+async fn file_checksum(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let auth = require_auth(&state, &headers, addr.ip())?;
+    require_board_read(&state, &auth)?;
+    let mut file = state.store.get_file(&id).ok_or_else(map_not_found)?;
+    let missing_hash = file.sha256.as_deref().map(str::is_empty).unwrap_or(true);
+    if missing_hash {
+        let path = state.store.file_path(&file.id).ok_or_else(map_not_found)?;
+        let hash = compute_file_sha256(&path).await?;
+        file = state.store.set_file_hash(&file.id, &hash)?;
+        let _ = state.tx.send(json!({"type": "file-updated", "file": public_file(&file)}).to_string());
+    }
+    Ok(json_response(StatusCode::OK, json!({"id": file.id, "sha256": file.sha256})))
+}
+
+async fn pin_file(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    AxumPath(id): AxumPath<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let auth = require_writer(&state, req.headers(), addr.ip())?;
+    require_board_read(&state, &auth)?;
+    let body = read_json(req, json_limit(&state)).await?;
+    let Some(pinned) = body.get("pinned").and_then(Value::as_bool) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "PIN_INVALID", "Send pinned as true or false."));
+    };
+    let file = state.store.set_file_pinned(&id, pinned)?;
+    let payload = public_file(&file);
+    let _ = state.tx.send(json!({"type": "file-updated", "file": payload.clone()}).to_string());
+    Ok(json_response(StatusCode::OK, json!({"file": payload})))
+}
+
 async fn delete_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_writer(&state, &headers, addr.ip())?;
+    let auth = require_writer(&state, &headers, addr.ip())?;
+    require_board_read(&state, &auth)?;
     let file = state.store.remove_file(&id).map_err(|error| if error.code == "NOT_FOUND" { map_not_found() } else { error.into() })?;
     let storage = state.store.storage_snapshot();
     let _ = state.tx.send(json!({"type": "file-removed", "id": file.id, "name": file.name, "storage": storage}).to_string());
@@ -953,7 +1299,8 @@ async fn delete_file(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
 }
 
 async fn restore_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_writer(&state, &headers, addr.ip())?;
+    let auth = require_writer(&state, &headers, addr.ip())?;
+    require_board_read(&state, &auth)?;
     let file = state.store.restore_file(&id)?;
     let storage = state.store.storage_snapshot();
     let _ = state.tx.send(json!({"type": "file-added", "file": public_file(&file), "storage": storage}).to_string());
@@ -961,23 +1308,29 @@ async fn restore_file(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 }
 
 async fn download_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, req: Request) -> Result<Response, ApiError> {
-    if auth_from_headers(&state, req.headers(), addr.ip()).is_none() {
+    let Some(auth) = auth_from_headers(&state, req.headers(), addr.ip()) else {
         return Ok(redirect_to_app());
-    }
-    let file = state.store.get_file(&id).ok_or_else(map_not_found)?;
+    };
+    require_board_read(&state, &auth)?;
+    let mut file = state.store.get_file(&id).ok_or_else(map_not_found)?;
     let path = state.store.file_path(&file.id).ok_or_else(map_not_found)?;
     let metadata = tokio::fs::metadata(&path).await.map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "That file is missing from the board."))?;
+    if req.method() == Method::GET {
+        file = state.store.record_download(&file.id)?;
+        let _ = state.tx.send(json!({"type": "file-updated", "file": public_file(&file)}).to_string());
+    }
     Ok(stream_file_response(req, &path, metadata.len(), &file, "application/octet-stream", "attachment").await)
 }
 
 async fn preview_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, req: Request) -> Result<Response, ApiError> {
-    require_auth(&state, req.headers(), addr.ip())?;
+    let auth = require_auth(&state, req.headers(), addr.ip())?;
+    require_board_read(&state, &auth)?;
     let file = state.store.get_file(&id).ok_or_else(map_not_found)?;
     let Some((kind, content_type)) = preview_info(&file.name) else {
         return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "PREVIEW_UNSUPPORTED", "No preview for this file type."));
     };
     let path = state.store.file_path(&file.id).ok_or_else(map_not_found)?;
-    if kind == "image" {
+    if matches!(kind, "image" | "video" | "audio" | "pdf") {
         let metadata = tokio::fs::metadata(&path).await.map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "That file is missing from the board."))?;
         return Ok(stream_file_response(req, &path, metadata.len(), &file, content_type, "inline").await);
     }
@@ -1006,7 +1359,14 @@ async fn preview_file(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 }
 
 async fn list_texts(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_auth(&state, &headers, addr.ip())?;
+    let auth = require_auth(&state, &headers, addr.ip())?;
+    if !auth.host && state.store.collect_only() {
+        return Ok(json_response(StatusCode::OK, json!({
+            "texts": [],
+            "limits": text_limits(&state),
+            "collectOnly": true,
+        })));
+    }
     let texts: Vec<Value> = state.store.list_texts().iter().map(public_text).collect();
     Ok(json_response(StatusCode::OK, json!({"texts": texts, "limits": text_limits(&state)})))
 }
@@ -1014,6 +1374,7 @@ async fn list_texts(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
 async fn share_text(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request) -> Result<Response, ApiError> {
     let remote = addr.ip();
     let auth = require_writer(&state, req.headers(), remote)?;
+    require_board_read(&state, &auth)?;
     let ip = remote.to_string();
     let (allowed, retry) = check_rate(&state.text_attempts, &ip, state.cfg.upload_limit, state.cfg.upload_window_ms);
     if !allowed {
@@ -1025,7 +1386,8 @@ async fn share_text(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "TEXT_REQUIRED", "Write or paste some text to share."));
     }
     let raw_name = body.get("name").and_then(Value::as_str).unwrap_or("");
-    let note = state.store.add_text(raw_name, raw_text, &auth.label).map_err(|error| {
+    let expires_in_minutes = body_expiry_minutes(&body)?;
+    let note = state.store.add_text(raw_name, raw_text, &auth.label, expires_in_minutes).map_err(|error| {
         if error.code == "TEXT_TOO_LONG" {
             let limit = state.store.max_text_bytes();
             ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "TEXT_TOO_LONG", format!("That text is over the {} limit.", format_text_limit(limit)))
@@ -1055,10 +1417,29 @@ fn format_text_limit(bytes: usize) -> String {
 }
 
 async fn delete_text(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_writer(&state, &headers, addr.ip())?;
+    let auth = require_writer(&state, &headers, addr.ip())?;
+    require_board_read(&state, &auth)?;
     let note = state.store.remove_text(&id)?;
     let _ = state.tx.send(json!({"type": "text-removed", "id": note.id, "name": note.name}).to_string());
     Ok(json_response(StatusCode::OK, json!({"ok": true})))
+}
+
+async fn pin_text(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    AxumPath(id): AxumPath<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let auth = require_writer(&state, req.headers(), addr.ip())?;
+    require_board_read(&state, &auth)?;
+    let body = read_json(req, json_limit(&state)).await?;
+    let Some(pinned) = body.get("pinned").and_then(Value::as_bool) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "PIN_INVALID", "Send pinned as true or false."));
+    };
+    let note = state.store.set_text_pinned(&id, pinned)?;
+    let payload = public_text(&note);
+    let _ = state.tx.send(json!({"type": "text-updated", "text": payload.clone()}).to_string());
+    Ok(json_response(StatusCode::OK, json!({"text": payload})))
 }
 
 async fn get_settings(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Response, ApiError> {
@@ -1099,6 +1480,8 @@ async fn rotate_pin(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
 
 async fn events(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Response, ApiError> {
     let auth = require_auth(&state, &headers, addr.ip())?;
+    let is_host = auth.host;
+    let collect_store = state.store.clone();
     let client_id = state.next_client_id.fetch_add(1, Ordering::SeqCst);
     let (online, devices) = {
         let mut presence = state.presence.lock().expect("presence lock");
@@ -1140,7 +1523,12 @@ async fn events(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<So
                 }
                 message = rx.recv() => {
                     match message {
-                        Ok(data) => yield Ok(Event::default().data(data)),
+                        Ok(data) => {
+                            if !is_host && collect_store.collect_only() && event_is_board_data(&data) {
+                                continue;
+                            }
+                            yield Ok(Event::default().data(data));
+                        }
                         Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => break,
                     }

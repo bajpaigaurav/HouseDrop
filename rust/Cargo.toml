@@ -20,4 +20,5 @@ percent-encoding = "2"
 futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["io"] }
 async-stream = "0.3"
-if-addrs = "0.13"
+ if-addrs = "0.13"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }

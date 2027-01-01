@@ -39,6 +39,14 @@ pub struct FileRecord {
     pub uploader: String,
     #[serde(default)]
     pub expires_at: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub downloads: u64,
+    #[serde(default)]
+    pub last_downloaded_at: Option<String>,
 }
 
 fn default_uploader() -> String {
@@ -57,6 +65,8 @@ pub struct TextRecord {
     pub author: String,
     #[serde(default)]
     pub expires_at: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 fn default_author() -> String {
@@ -71,6 +81,7 @@ pub struct SettingsSnapshot {
     pub max_storage_bytes: u64,
     pub max_text_bytes: usize,
     pub max_texts: usize,
+    pub collect_only: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -89,6 +100,7 @@ struct SettingsOverrides {
     max_storage_bytes: Option<u64>,
     max_text_bytes: Option<usize>,
     max_texts: Option<usize>,
+    collect_only: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -107,6 +119,7 @@ struct Inner {
     max_text_bytes: usize,
     max_texts: usize,
     auto_delete_minutes: u64,
+    collect_only: bool,
     pin: String,
     secret: String,
     overrides: SettingsOverrides,
@@ -172,6 +185,7 @@ impl Store {
         let max_text_bytes = overrides.max_text_bytes.unwrap_or(cfg.max_text_bytes);
         let max_texts = overrides.max_texts.unwrap_or(cfg.max_texts);
         let auto_delete_minutes = overrides.auto_delete_minutes.unwrap_or(cfg.auto_delete_minutes);
+        let collect_only = overrides.collect_only.unwrap_or(false);
 
         let state = read_json::<StateFile>(&state_path).unwrap_or_default();
         let mut files = Vec::new();
@@ -202,6 +216,7 @@ impl Store {
                 max_text_bytes,
                 max_texts,
                 auto_delete_minutes,
+                collect_only,
                 pin,
                 secret,
                 overrides,
@@ -227,7 +242,12 @@ impl Store {
             max_storage_bytes: inner.max_storage_bytes,
             max_text_bytes: inner.max_text_bytes,
             max_texts: inner.max_texts,
+            collect_only: inner.collect_only,
         }
+    }
+
+    pub fn collect_only(&self) -> bool {
+        self.inner.lock().expect("store lock").collect_only
     }
 
     pub fn storage_snapshot(&self) -> StorageSnapshot {
@@ -288,6 +308,85 @@ impl Store {
         let mut texts = self.inner.lock().expect("store lock").texts.clone();
         texts.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         texts
+    }
+
+    pub fn set_file_pinned(&self, id: &str, pinned: bool) -> RoomResult<FileRecord> {
+        let Some(id) = parse_uuid_id(id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let mut inner = self.inner.lock().expect("store lock");
+        let Some(index) = inner.files.iter().position(|file| file.id == id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let previous = inner.files[index].clone();
+        if previous.pinned != pinned {
+            inner.files[index].pinned = pinned;
+            let state = state_from_inner(&inner);
+            if let Err(error) = self.persist_state_locked(&state) {
+                inner.files[index] = previous;
+                return Err(RoomError::new("SAVE_FAILED", format!("Could not save the room state: {error}")));
+            }
+        }
+        Ok(inner.files[index].clone())
+    }
+
+    pub fn set_text_pinned(&self, id: &str, pinned: bool) -> RoomResult<TextRecord> {
+        let Some(id) = parse_uuid_id(id) else {
+            return Err(RoomError::new("NOT_FOUND", "That shared text was not found."));
+        };
+        let mut inner = self.inner.lock().expect("store lock");
+        let Some(index) = inner.texts.iter().position(|note| note.id == id) else {
+            return Err(RoomError::new("NOT_FOUND", "That shared text was not found."));
+        };
+        let previous = inner.texts[index].clone();
+        if previous.pinned != pinned {
+            inner.texts[index].pinned = pinned;
+            let state = state_from_inner(&inner);
+            if let Err(error) = self.persist_state_locked(&state) {
+                inner.texts[index] = previous;
+                return Err(RoomError::new("SAVE_FAILED", format!("Could not save the room state: {error}")));
+            }
+        }
+        Ok(inner.texts[index].clone())
+    }
+
+    pub fn set_file_hash(&self, id: &str, hash: &str) -> RoomResult<FileRecord> {
+        let Some(id) = parse_uuid_id(id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let mut inner = self.inner.lock().expect("store lock");
+        let Some(index) = inner.files.iter().position(|file| file.id == id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let previous = inner.files[index].clone();
+        if previous.sha256.as_deref() != Some(hash) {
+            inner.files[index].sha256 = Some(hash.to_string());
+            let state = state_from_inner(&inner);
+            if let Err(error) = self.persist_state_locked(&state) {
+                inner.files[index] = previous;
+                return Err(RoomError::new("SAVE_FAILED", format!("Could not save the room state: {error}")));
+            }
+        }
+        Ok(inner.files[index].clone())
+    }
+
+    pub fn record_download(&self, id: &str) -> RoomResult<FileRecord> {
+        let Some(id) = parse_uuid_id(id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let mut inner = self.inner.lock().expect("store lock");
+        let Some(index) = inner.files.iter().position(|file| file.id == id) else {
+            return Err(RoomError::new("NOT_FOUND", "That file was not found."));
+        };
+        let previous = inner.files[index].clone();
+        inner.files[index].downloads = previous.downloads.saturating_add(1);
+        inner.files[index].last_downloaded_at = Some(iso_now());
+        let state = state_from_inner(&inner);
+        if let Err(error) = self.persist_state_locked(&state) {
+            inner.files[index] = previous;
+            return Err(RoomError::new("SAVE_FAILED", format!("Could not save the room state: {error}")));
+        }
+        Ok(inner.files[index].clone())
     }
 
     pub fn reserve(&self, bytes: u64) -> RoomResult<()> {
@@ -457,7 +556,7 @@ impl Store {
         Ok(Removed { files: removed_files, texts: removed_texts })
     }
 
-    pub fn add_text(&self, raw_name: &str, raw_text: &str, author: &str) -> RoomResult<TextRecord> {
+    pub fn add_text(&self, raw_name: &str, raw_text: &str, author: &str, expires_in_minutes: Option<u64>) -> RoomResult<TextRecord> {
         let text = raw_text.to_string();
         let bytes = text.len() as u64;
         let mut inner = self.inner.lock().expect("store lock");
@@ -478,7 +577,8 @@ impl Store {
         }
         let name = sanitize_text_name(raw_name);
         let now = iso_now();
-        let expires_at = expires_at_from(inner.auto_delete_minutes, now_ms());
+        let expire_minutes = expires_in_minutes.unwrap_or(inner.auto_delete_minutes);
+        let expires_at = expires_at_from(expire_minutes, now_ms());
         let note = TextRecord {
             id: Uuid::new_v4().to_string(),
             name,
@@ -487,6 +587,7 @@ impl Store {
             created_at: now,
             author: author.to_string(),
             expires_at,
+            pinned: false,
         };
         inner.texts.push(note.clone());
         let state = state_from_inner(&inner);
@@ -523,12 +624,14 @@ impl Store {
             max_storage_bytes: inner.overrides.max_storage_bytes,
             max_text_bytes: inner.overrides.max_text_bytes,
             max_texts: inner.overrides.max_texts,
+            collect_only: inner.overrides.collect_only,
         };
         let mut next_auto = inner.auto_delete_minutes;
         let mut next_file = inner.max_file_bytes;
         let mut next_storage = inner.max_storage_bytes;
         let mut next_text = inner.max_text_bytes;
         let mut next_texts = inner.max_texts;
+        let mut next_collect = inner.collect_only;
         if let Some(value) = obj.get("autoDeleteMinutes") {
             let value = value.as_u64().ok_or_else(|| RoomError::new("SETTINGS_INVALID", "Auto-delete minutes must be a whole number."))?;
             if value > MAX_AUTO_DELETE_MINUTES {
@@ -557,6 +660,11 @@ impl Store {
             next_texts = value as usize;
             next.max_texts = Some(next_texts);
         }
+        if let Some(value) = obj.get("collectOnly") {
+            let value = value.as_bool().ok_or_else(|| RoomError::new("SETTINGS_INVALID", "Drop Box must be on or off."))?;
+            next_collect = value;
+            next.collect_only = Some(value);
+        }
         if obj.contains_key("maxStorageBytes") {
             let used: u64 = inner.files.iter().map(|file| file.size).sum();
             if next_storage < used.saturating_add(inner.reserved_bytes) {
@@ -569,12 +677,14 @@ impl Store {
         let previous_storage = inner.max_storage_bytes;
         let previous_text = inner.max_text_bytes;
         let previous_texts = inner.max_texts;
+        let previous_collect = inner.collect_only;
         inner.overrides = next;
         inner.auto_delete_minutes = next_auto;
         inner.max_file_bytes = next_file;
         inner.max_storage_bytes = next_storage;
         inner.max_text_bytes = next_text;
         inner.max_texts = next_texts;
+        inner.collect_only = next_collect;
         if let Err(error) = self.write_settings_locked(&inner) {
             inner.overrides = previous;
             inner.auto_delete_minutes = previous_auto;
@@ -582,6 +692,7 @@ impl Store {
             inner.max_storage_bytes = previous_storage;
             inner.max_text_bytes = previous_text;
             inner.max_texts = previous_texts;
+            inner.collect_only = previous_collect;
             return Err(RoomError::new("SAVE_FAILED", format!("Could not save the settings: {error}")));
         }
         Ok(SettingsSnapshot {
@@ -590,6 +701,7 @@ impl Store {
             max_storage_bytes: inner.max_storage_bytes,
             max_text_bytes: inner.max_text_bytes,
             max_texts: inner.max_texts,
+            collect_only: inner.collect_only,
         })
     }
 
@@ -632,6 +744,9 @@ impl Store {
         }
         if let Some(value) = inner.overrides.max_texts {
             obj.insert("maxTexts".into(), Value::Number((value as u64).into()));
+        }
+        if let Some(value) = inner.overrides.collect_only {
+            obj.insert("collectOnly".into(), Value::Bool(value));
         }
         let body = format!("{}\n", serde_json::to_string_pretty(&Value::Object(obj)).expect("settings json"));
         write_atomic(&self.settings_path, &body, true)
@@ -698,6 +813,9 @@ fn load_overrides(value: &Value) -> SettingsOverrides {
     }
     if let Some(value) = value.get("maxTexts").and_then(Value::as_u64).filter(|value| *value > 0 && *value <= 10_000) {
         result.max_texts = Some(value as usize);
+    }
+    if let Some(value) = value.get("collectOnly").and_then(Value::as_bool) {
+        result.collect_only = Some(value);
     }
     result
 }
