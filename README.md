@@ -4,6 +4,23 @@ Share anything across the house Wi-Fi from a browser - files, links, keys or a q
 
 Start one HouseDrop server on any computer on your home network. The backend is a small Rust (Tokio + Axum) binary and the browser app is the built React bundle. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
 
+## Feature pack
+
+Ten additions built on the Rust runtime:
+
+| Feature | What it does | How to try it |
+| --- | --- | --- |
+| Board search, filter and sort | Search files and notes by name, uploader, MIME, SHA-256, kind, label or body text; filter All/Files/Notes/Pinned; sort Newest/Oldest/Name/Largest. Pinned items always sort first. | Type in the search box, use the filter chips and sort select, or press `/` or Cmd/Ctrl+K. |
+| Multi-select, ZIP and bulk delete | Select mode adds checkboxes to files and notes. Bulk bar offers Select all, Done, Download ZIP and Delete. Bulk delete asks once and cannot be undone; single-file undo still works. | Click Select, pick items, then Download ZIP or Delete. |
+| Video, audio and PDF previews | Click a video, audio or PDF card to preview it in the dialog without downloading. Video and audio have controls and never autoplay; PDFs use an inline frame. | Click Preview on `mp4`, `wav` or `pdf` cards. |
+| SHA-256 checksum | Upload computes SHA-256 while streaming. Each file card has a copy button; `GET /api/files/:id/checksum` lazily hashes older files and persists the digest. | Click the hash button on a file card. |
+| Drop Box collection mode | Host Settings turns on Drop Box mode. Guests see a banner and can upload files only: board and text are hidden, board SSE events are filtered, and all other guest reads/mutations return `403 COLLECT_ONLY`. Turning it off restores the guest board live. | Host: Settings -> Drop Box mode -> Save. Guest: open the LAN URL and upload; the host sees the file while the guest stays on the banner. |
+| Paste and cancelable uploads | Paste a file anywhere on the board, or drop files anywhere in the app. Upload queue rows show waiting/uploading status; Cancel aborts active uploads or skips queued ones and releases the server reservation. | Paste a file or drop files outside the DropZone; click Cancel on a queue row. |
+| Pinned files and notes | Pin or unpin any file or text from its card. Pins persist in `state.json`, broadcast live and sort ahead of unpinned items. | Click the pin button on a card; reload to confirm it sticks. |
+| Per-item expiry | Uploads accept `X-Expires-Minutes` (5, 60, 1440, 0 or room default); text accepts `expiresInMinutes`. `0` means never, absent uses the room default, values outside 0..525600 or non-integers return `400 EXPIRY_INVALID`. | Pick an expiry in the upload options or text composer. |
+| Keyboard shortcuts | `/` or Cmd/Ctrl+K focuses search, `U` chooses files, `N` focuses the text composer, `S` toggles Select mode, `?` opens the shortcuts dialog and `Esc` closes dialogs or clears focus. Shortcuts are ignored while typing. | Press `?` for the list; press Esc to close it. |
+| Download receipts | `GET /api/files/:id/download` increments a persisted receipt once and sets `lastDownloadedAt`; HEAD and previews do not count. Cards show `Downloaded N×` and update live over SSE. | Download a file, then check its card. |
+
 ## Quick start
 
 Requires Node.js 22 or newer for the frontend build, a Rust toolchain (`cargo`) for the backend, and `openssl` to generate the local HTTPS certificate.
@@ -44,7 +61,9 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 | `npm run start:node` | Legacy Node backend reference (not the default runtime). |
 | `npm test` | Runs the legacy unit and integration tests. |
 | `npm run test:rust` | Runs the Rust backend unit tests. |
-| `npm run check` | Builds, runs the tests and the property checks. |
+| `npm run test:feature` | Builds the release Rust backend and runs the real HTTP feature proof (`verify/feature-proof.mjs`). |
+| `npm run verify` | Runs the legacy room/session property checks plus the exhaustive board-view and expiry checks. |
+| `npm run check` | Builds both halves, runs all tests and property checks, including the real HTTP feature proof. |
 
 ## How it works
 
@@ -53,10 +72,16 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It can name itself (optional, 40 characters max), enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie carrying its device id and label. The host invite card shows who is in the room.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
 - Text and keys are posted to `/api/texts`, stored as JSON metadata under a random UUID, and listed on every open screen through SSE; text can be copied in one tap and removed by anyone in the room.
+- The board is one unified stream of files and notes ordered pinned-first, then by the selected sort. Search matches file name, uploader, MIME, SHA-256, kind, preview type and note name/body/author; filters and sorts operate before rendering.
 - File and text cards show the device label that uploaded or shared them, plus the expiry countdown when auto-delete is on.
-- Host settings (`/api/host/settings`) control auto-delete minutes for new items plus max file size, board storage and max text size. Settings are saved in `data/settings.json` and broadcast to every screen.
-- Automatic expiry sweeps on start and every 15 seconds: expired files lose their bytes on disk and their metadata, expired text notes are removed, and every open screen gets a removal event.
-- File downloads stream from disk with a 256 KB read buffer and support HTTP byte ranges (`Accept-Ranges: bytes`, `206 Partial Content`, `Content-Range`, `416` for unsatisfiable or multipart ranges), so browsers and download tools can resume.
+- Host settings (`/api/host/settings`) control auto-delete minutes for new items, max file size, board storage, max text size, max texts and Drop Box collection mode. Settings are saved in `data/settings.json` and broadcast to every screen.
+- Drop Box mode (`collectOnly: true`) is host-controlled. Guests get empty file/text lists, no board SSE payloads and `403 COLLECT_ONLY` for every read or mutation except upload; uploads still work and appear only on the host board.
+- Pins, SHA-256 digests, download counts and last-download timestamps persist in `data/state.json`; older state files load with defaults (`pinned: false`, `downloads: 0`, `sha256: null`) and lazily hash on first checksum request.
+- Automatic expiry sweeps on start and every 15 seconds: expired files lose their bytes on disk and their metadata, expired text notes are removed, and every open screen gets a removal event. Per-item expiry overrides the room default; `0` means never.
+- File downloads stream from disk with a 256 KB read buffer and support HTTP byte ranges (`Accept-Ranges: bytes`, `206 Partial Content`, `Content-Range`, `416` for unsatisfiable or multipart ranges), so browsers and download tools can resume. Successful GET downloads increment a persisted receipt; HEAD and previews do not.
+- Media previews stream inline with Range support for video, audio and PDF; PDF previews allow same-origin framing (`X-Frame-Options: SAMEORIGIN`, `CSP frame-ancestors 'self'`), while other previews keep `DENY`.
+- `GET /api/files/bundle?ids=...` builds a temporary deflated ZIP of up to 50 selected files or 2 GiB, sanitizes and de-duplicates names, streams it, and deletes the temp file after five minutes. Empty, duplicate, missing and oversized selections return `400 EMPTY_BUNDLE`, `400 DUPLICATE_SELECTION`, `404 NOT_FOUND` and `413 BUNDLE_TOO_LARGE`.
+- Uploads are streamed to a temp file while hashing; a canceled or disconnected upload removes its temp file and releases its reserved bytes.
 - Deleting a file moves it to a temporary trash for 8 seconds so the board can offer Undo, then permanently removes its bytes and metadata; every open screen removes it immediately.
 - Deleting shared text removes it from every open screen immediately.
 
@@ -113,8 +138,9 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 - **Text throttling.** Text shares use the same per-client rate limit (`TOO_MANY_SHARES`, `429` with `Retry-After`).
 - **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404. Range requests only read stored file bytes, reject multipart or invalid ranges with `416`, and never expose paths. An unauthenticated browser download redirects to `/` so a stale session returns to the join screen instead of downloading a JSON error.
 - **Chrome insecure-download warning.** Chrome's Safe Browsing flags downloads from a plain `http://<lan-ip>` origin because the connection is not encrypted; the file is not corrupted. HTTPS with a trusted local CA avoids the warning entirely. If HTTPS is disabled or the CA is not trusted, choose **Keep** in Chrome's download bubble, or add the LAN URL under Chrome's **Insecure content** site setting.
-- **Preview safety.** Only raster images and text-like files get inline previews. HTML, SVG, Markdown and script-like files are never rendered as active content; text previews are served as `text/plain` and truncated. Everything else only downloads as an attachment.
-- **Response headers.** `Content-Security-Policy` restricts scripts, styles, images, media and connections to `'self'` and blocks framing. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` and a restrictive `Permissions-Policy` are set on responses.
+- **Preview safety.** Raster images, text-like files, video, audio and PDF get inline previews. HTML, SVG, Markdown and script-like files are never rendered as active content; text previews are served as `text/plain` and truncated. PDF previews are `SAMEORIGIN` with `CSP frame-ancestors 'self'`, and everything else still downloads as an attachment.
+- **Response headers.** `Content-Security-Policy` restricts scripts, styles, images, media and connections to `'self'` and blocks framing, except PDF previews which allow same-origin framing. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (or `SAMEORIGIN` for PDF previews), `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` on HTTPS/loopback trustworthy origins, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` and a restrictive `Permissions-Policy` are set on responses. Plain HTTP LAN origins skip COOP because browsers ignore it there with a console error.
+- **Drop Box safety.** Drop Box mode is the only guest restriction: guests may upload files only, get empty board/text lists, no board SSE events, and `403 COLLECT_ONLY` on every other read or mutation. Hosts always see the full board; turning Drop Box off restores guest access live. Pins and other writes remain available to any joined writer when Drop Box is off.
 - **Limits.** Per-file and total storage caps, JSON body limit, request timeouts and filename length limits are enforced.
 - **No directory listing.** The app never exposes `data/`; unknown API routes return JSON 404s and unknown paths serve the app shell.
 
@@ -123,7 +149,9 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 - No automatic trust installation on client devices. Each device must trust `data/certs/ca.pem` once; the `npm run trust-cert` helper covers the macOS login keychain. Without certificate files, HouseDrop falls back to HTTP.
 - No encryption at rest. Files on disk are readable by anyone with access to the server's `data/` folder.
 - No accounts or per-user permissions. Anyone with the room PIN can upload, download, copy and delete any file or shared text in the room.
-- No multi-room support, file versioning, backups, resumable uploads, or video/audio transcoding.
+- No multi-room support, file versioning, backups, resumable uploads, video/audio transcoding, or server-side PDF rendering.
+- Media previews rely on browser codecs; a browser that cannot play a video or audio codec still shows the download button.
+- Drop Box mode hides the board and text from guests but does not stop a guest from uploading files; the host sees every upload. It is not a malware scanner.
 - Not safe to expose directly to the internet or a public proxy.
 
 ## API summary
@@ -136,17 +164,21 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 | `POST` | `/api/session/logout` | joined | Clear the session cookie and leave the room. |
 | `POST` | `/api/host/rotate-pin` | host only | Regenerate the PIN, rotate the session secret, and sign out guests. |
 | `GET` | `/api/host/settings` | host only | Read current auto-delete and size settings plus storage usage. |
-| `POST` | `/api/host/settings` | host only | Update `autoDeleteMinutes`, `maxFileBytes`, `maxStorageBytes`, `maxTextBytes` (whole numbers; expiry 0 to 525600 minutes; storage cannot go below current usage). |
-| `GET` | `/api/texts` | joined | List shared text notes and text limits. |
-| `POST` | `/api/texts` | joined | Share a text note as JSON with `name` and `text` (max `MAX_TEXT_BYTES` UTF-8 bytes, max `MAX_TEXTS` notes). |
+| `POST` | `/api/host/settings` | host only | Update `autoDeleteMinutes`, `maxFileBytes`, `maxStorageBytes`, `maxTextBytes`, `maxTexts` and `collectOnly` (whole numbers; expiry 0 to 525600 minutes; storage cannot go below current usage; invalid values return `400 SETTINGS_INVALID`). |
+| `GET` | `/api/texts` | joined | List shared text notes and text limits; each text includes `pinned` and `expiresAt`. Guests in Drop Box mode get `{ texts: [], collectOnly: true }`. |
+| `POST` | `/api/texts` | joined | Share a text note as JSON with `name`, `text` and optional `expiresInMinutes` (max `MAX_TEXT_BYTES` UTF-8 bytes, max `MAX_TEXTS` notes); `0` means never; invalid expiry returns `400 EXPIRY_INVALID`. Guest returns `403 COLLECT_ONLY` in Drop Box mode. |
+| `POST` | `/api/texts/:id/pin` | joined | Set a text note's pin with `{ "pinned": true|false }`; rejects non-booleans with `400 PIN_INVALID`; broadcasts `text-updated`. |
 | `DELETE` | `/api/texts/:id` | joined | Delete a shared text note. |
-| `GET` | `/api/files` | joined | List files and storage usage. |
-| `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
-| `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment; supports `Range: bytes=...` with `206`/`416` and `Accept-Ranges: bytes`; unauthenticated browser requests redirect to `/`. |
-| `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images and text-like files. |
+| `GET` | `/api/files` | joined | List files and storage usage; each file includes `sha256`, `pinned`, `downloads` and `lastDownloadedAt`. Guests in Drop Box mode get `{ files: [], collectOnly: true, storage }`. |
+| `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name`, `X-File-Type` and optional `X-Expires-Minutes` headers; hashes while streaming and broadcasts `file-added`. |
+| `GET` | `/api/files/bundle?ids=...` | joined | Download a ZIP of selected files (max 50 files, 2 GiB); rejects empty, duplicate, missing and oversized selections. |
+| `GET` | `/api/files/:id/checksum` | joined | Return the file's SHA-256; computes and persists it for legacy files without a digest. |
+| `POST` | `/api/files/:id/pin` | joined | Set a file's pin with `{ "pinned": true|false }`; rejects non-booleans with `400 PIN_INVALID`; broadcasts `file-updated`. |
+| `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment; supports `Range: bytes=...` with `206`/`416` and `Accept-Ranges: bytes`; unauthenticated browser requests redirect to `/`; increments `downloads` and sets `lastDownloadedAt` on GET only. |
+| `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images, text-like files, video, audio and PDF; supports Range for media/PDF; PDF uses `SAMEORIGIN` framing, other previews keep `DENY`. |
 | `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata; returns `undoWindowMs`. |
 | `POST` | `/api/files/:id/restore` | joined | Restore a just-deleted file during the undo window. |
-| `GET` | `/api/events` | joined | SSE stream for file, text and presence updates. |
+| `GET` | `/api/events` | joined | SSE stream for file, text, presence and settings updates. Guests in Drop Box mode receive no board events (file-added/updated/removed, text-added/updated/removed). |
 
 All mutating API calls require the `X-HouseDrop: 1` header. Browser clients also need a same-origin context.
 
@@ -158,7 +190,7 @@ npm test
 
 The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs host access, upload/download byte equality (including SHA-256), full and ranged downloads (206/416/HEAD), zero-byte and binary files, quota and oversize refusals, shared-text limits, text rate limiting and live removal, host settings persistence, host-only settings enforcement, auto-delete sweeps, device labels and presence, restart persistence, path-traversal refusals, cross-origin and missing-header mutation blocks, safe previews/download headers, and two-client SSE updates.
 
-The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model and the sampled session-token checks.
+The property ledger for the room quota/reservation/commit/cancel/delete state and the new feature pack is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model, the session-token check, and the exhaustive board search/filter/sort and expiry-choice checks. `npm run test:feature` builds the release Rust backend and runs `verify/feature-proof.mjs` against a temporary HTTP server: it checks upload SHA-256, expiry bounds and errors, pin preservation, download receipts, media preview headers, ZIP bundle contents and errors, aborted-upload cleanup, Drop Box permissions and SSE filtering, restart persistence, and room storage invariants. Guest checks use the machine's LAN IPv4 address and are skipped only if no non-loopback interface exists.
 
 ## Minimal footprint
 
@@ -196,9 +228,9 @@ cargo build --release --manifest-path rust/Cargo.toml
 - `rust/` - Rust backend (Tokio + Axum): config, auth, store, routes, SSE and Range downloads.
 - `scripts/` - local CA/HTTPS certificate generation and macOS keychain trust helpers.
 - `server/` - legacy Node/Express backend reference, kept for regression parity.
-- `src/` - React frontend, icons, styles, and optional feature modules under `src/features/`.
+- `src/` - React frontend, icons, styles, pure board-view/expiry helpers, and feature modules under `src/features/`.
 - `public/` - favicon and static public assets.
 - `test/` - Node test runner tests.
-- `verify/` - room-property checker and ledger.
+- `verify/` - room-property checker, board-view property checker, real HTTP feature proof, session check, ledger and red proofs.
 - `data/` - runtime files (ignored).
 - `.100x/` - build run state and evidence (ignored).
