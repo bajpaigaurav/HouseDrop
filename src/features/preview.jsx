@@ -64,10 +64,9 @@ export function PreviewDialog({ file, onClose, onDelete, onPin, onCopyChecksum }
       onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
       {file ? (
-        <div className="modal-card preview-card sticker-card">
+        <div className="modal-card preview-card">
           <div className="preview-head">
             <div>
-              <p className="eyebrow">PREVIEW</p>
               <h2 id="preview-title">{file.name}</h2>
               <p className="preview-meta">
                 <span>{formatBytes(file.size)}</span>
@@ -96,7 +95,7 @@ export function PreviewDialog({ file, onClose, onDelete, onPin, onCopyChecksum }
             ) : null}
             {file.preview === 'audio' ? (
               <div className="preview-audio-wrap">
-                <p className="preview-audio-label">Listen before you download.</p>
+                <p className="preview-audio-label">Audio preview</p>
                 <audio className="preview-media preview-audio" controls preload="none" src={file.previewUrl} aria-label={`Audio preview of ${file.name}`}>
                   Your browser cannot play this audio.
                 </audio>

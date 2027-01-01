@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { IconAlert, IconClock, IconCheck } from './icons.jsx';
+import { IconAlert, IconCheck } from './icons.jsx';
 import { formatBytes } from './util.js';
 
 const PRESETS = [
   { label: 'Never', minutes: 0 },
   { label: '5 min', minutes: 5 },
-  { label: '1 hour', minutes: 60 },
-  { label: '24 hours', minutes: 1440 },
+  { label: '1 hr', minutes: 60 },
+  { label: '24 hr', minutes: 1440 },
   { label: '7 days', minutes: 10080 },
 ];
 
@@ -67,13 +67,11 @@ export function SettingsCard({ settings, storage, saving, error, onSave }) {
   }
 
   return (
-    <section className="settings-card sticker-card" aria-label="Host settings">
+    <section className="settings-card panel" aria-label="Host settings">
       <div className="settings-heading">
-        <span className="sticker-label">HOST SETTINGS</span>
-        <IconClock width="22" height="22" />
+        <h2>Room settings</h2>
       </div>
-      <h2>Keep the drop yours.</h2>
-       <p className="settings-copy">Changes apply to new files and text. Existing items keep their own timer and bytes.</p>
+      <p className="settings-copy">Changes apply to new files and text. Existing items keep their own timer and bytes.</p>
        <form className="settings-form" onSubmit={submit}>
          <label className="dropbox-toggle" htmlFor="collect-only">
            <input

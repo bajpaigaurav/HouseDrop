@@ -22,6 +22,7 @@
     "check": "npm run build:rust && npm run build && npm run test && npm run verify && node verify/feature-proof.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/public-sans": "^6.0.2",
     "express": "^5.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

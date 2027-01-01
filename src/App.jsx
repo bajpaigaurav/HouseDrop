@@ -14,8 +14,6 @@ import {
   IconPdf,
   IconPin,
   IconSearch,
-  IconSparkle,
-  IconSun,
   IconTrash,
   IconUpload,
   IconVideo,
@@ -60,14 +58,20 @@ function clearPinHash() {
   }
 }
 
+function roomPresenceCount(room) {
+  const devices = Array.isArray(room?.devices) ? room.devices : [];
+  return devices.length || room?.online || 1;
+}
+
 function Header({ room, themeToggle, connection, onLeave }) {
+  const presence = room?.authenticated ? roomPresenceCount(room) : 0;
   return (
     <header className="site-header">
       <div className="brand-lockup">
-        <LogoMark size={52} className="brand-logo" />
-        <div>
+        <LogoMark size={36} className="brand-logo" />
+        <div className="brand-copy">
           <div className="brand-word">HouseDrop</div>
-          <div className="brand-tag">the house Wi-Fi drop box</div>
+          <div className="brand-tag">Share files and notes on your Wi-Fi</div>
         </div>
       </div>
       <div className="header-tools">
@@ -75,14 +79,14 @@ function Header({ room, themeToggle, connection, onLeave }) {
           <span className={`pill ${connection === 'live' ? 'pill-live' : 'pill-reconnecting'}`} role="status">
             <span className={`live-dot${connection === 'live' ? '' : ' is-reconnecting'}`} aria-hidden="true" />
             {connection === 'live'
-              ? (room.online > 1 ? `${room.online} open` : 'you are here')
+              ? (presence > 1 ? `${presence} in room` : 'You are here')
               : connection === 'reconnecting'
-                ? 'reconnecting...'
-                : 'connecting live...'}
+                ? 'Reconnecting…'
+                : 'Connecting…'}
           </span>
-         ) : null}
+        ) : null}
         {room?.authenticated && !room.host ? (
-          <button type="button" className="pill leave-button" onClick={onLeave}>Leave room</button>
+          <button type="button" className="btn btn-small btn-quiet leave-button" onClick={onLeave}>Leave room</button>
         ) : null}
         <span className="pill pill-quiet">
           <IconWifi width="16" height="16" />
@@ -97,20 +101,17 @@ function Header({ room, themeToggle, connection, onLeave }) {
 function JoinGate({ pin, setPin, device, setDevice, error, busy, onSubmit }) {
   return (
     <section className="center-stage">
-      <div className="gate-card sticker-card">
-        <div className="gate-art" aria-hidden="true">
-          <div className="gate-sun">
-            <IconSun width="32" height="32" />
-          </div>
-          <LogoMark size={128} />
+      <div className="gate-card">
+        <div className="gate-brand" aria-hidden="true">
+          <LogoMark size={40} />
+          <span>HouseDrop</span>
         </div>
-        <p className="eyebrow">YOU ARE ON THE HOUSE WI-FI</p>
-        <h1>Come into the house drop.</h1>
-        <p className="lede">Ask the host for the PIN, or scan the QR on their screen. No account. No cloud. Just this house.</p>
+        <h1>Join this room</h1>
+        <p className="lede">Ask the host for the room PIN, or scan the QR code on their screen. No account, no cloud — just this Wi-Fi.</p>
         {busy ? (
           <div className="join-loading" role="status" aria-live="polite">
             <span className="join-spinner" aria-hidden="true" />
-            <p>Joining the house drop...</p>
+            <p>Joining the room…</p>
             <span className="fine-print">Checking the PIN and opening the board.</span>
           </div>
         ) : (
@@ -173,13 +174,13 @@ function InviteCard({ room, copyButton, onRotate, rotating }) {
   if (!room?.host) return null;
   const hasLan = Array.isArray(room.lanUrls) && room.lanUrls.length > 0;
   const devices = Array.isArray(room.devices) ? room.devices : [];
+  const presence = roomPresenceCount(room);
   return (
-    <aside className="invite-card sticker-card" aria-label="Invite people on this Wi-Fi">
+    <aside className="invite-card panel" aria-label="Invite people on this Wi-Fi">
       <div className="invite-heading">
-        <span className="sticker-label">INVITE</span>
-        <IconSparkle width="24" height="24" />
+        <p className="invite-title">Invite people</p>
+        <IconWifi width="20" height="20" />
       </div>
-      <h2>Scan or type the PIN.</h2>
       <p className="invite-copy">Phones on the same Wi-Fi can join in seconds. No app to install.</p>
       <div className="qr-frame">
         <img src={room.qrDataUrl} alt="QR code to join HouseDrop" width="220" height="220" />
@@ -198,8 +199,8 @@ function InviteCard({ room, copyButton, onRotate, rotating }) {
       </div>
       <div className="device-panel" aria-label="Devices in the room">
         <div className="device-head">
-          <span className="sticker-label">IN THE ROOM</span>
-          <span>{devices.length || room.online || 0} {devices.length === 1 ? 'device' : 'devices'}</span>
+          <span className="meta-label">In the room</span>
+          <span>{presence} {presence === 1 ? 'device' : 'devices'}</span>
         </div>
         {devices.length ? (
           <div className="device-chips">
@@ -230,7 +231,7 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes, inputRef }
   const openPicker = () => inputRef?.current?.click();
   return (
     <div
-      className={`drop-zone sticker-card ${isDragging ? 'is-dragging' : ''}`}
+      className={`drop-zone${isDragging ? ' is-dragging' : ''}`}
       role="button"
       tabIndex={0}
       aria-label="Upload files. Drop files here or press Enter to choose files."
@@ -267,22 +268,20 @@ function DropZone({ onFiles, isDragging, setIsDragging, maxFileBytes, inputRef }
         tabIndex={-1}
         aria-hidden="true"
       />
-      <div className="drop-sticker" aria-hidden="true">
-        <IconUpload width="40" height="40" />
+      <div className="drop-icon" aria-hidden="true">
+        <IconUpload width="22" height="22" />
       </div>
       <div className="drop-copy">
-        <p className="eyebrow">ADD TO THE BOARD</p>
-        <h2>{isDragging ? 'Let it drop!' : 'Drop anything here.'}</h2>
-        <p>Or tap to choose, drag anywhere, or paste a file from this device. Any file type, up to {formatBytes(maxFileBytes)} each.</p>
+        <h2>{isDragging ? 'Drop to upload' : 'Add files'}</h2>
+        <p>Drop files here, choose files, drag from anywhere, or paste. Up to {formatBytes(maxFileBytes)} each.</p>
       </div>
-      <span className="browse-pill">Choose files</span>
+      <span className="btn browse-pill">Choose files</span>
     </div>
   );
 }
 
 function FileCard({ file, onPreview, onDelete, onPin, onCopyChecksum, previewsEnabled, isNew, selectable = false, selected = false, onToggleSelect }) {
   const kind = fileKind(file);
-  const tilt = ((parseInt(file.id.slice(-2), 16) % 5) - 2) * 1.25;
   const hasPreview = previewsEnabled && Boolean(file.previewUrl);
   const previewContent = previewsEnabled && file.preview === 'image' ? (
     <img className="file-thumb" src={file.previewUrl} alt="" loading="lazy" />
@@ -293,7 +292,7 @@ function FileCard({ file, onPreview, onDelete, onPin, onCopyChecksum, previewsEn
     </div>
   );
   return (
-    <article className={`file-card sticker-card${isNew ? ' is-new' : ''}${file.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
+    <article className={`file-card${isNew ? ' is-new' : ''}${file.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`}>
       {selectable ? (
         <button
           type="button"
@@ -318,7 +317,10 @@ function FileCard({ file, onPreview, onDelete, onPin, onCopyChecksum, previewsEn
         <div className="file-peek">{previewContent}</div>
       )}
       <div className="file-body">
-        <h3 className="file-name" title={file.name}>{file.name}</h3>
+        <div className="file-title-row">
+          <h3 className="file-name" title={file.name}>{file.name}</h3>
+          {isNew ? <span className="arrival-stamp">New</span> : null}
+        </div>
         <p className="file-meta">
           <span>{file.uploader || 'Unknown device'}</span>
           <span aria-hidden="true">·</span>
@@ -379,10 +381,9 @@ function FileCard({ file, onPreview, onDelete, onPin, onCopyChecksum, previewsEn
 function EmptyBoard() {
   return (
     <div className="empty-board">
-      <div className="empty-sticker" aria-hidden="true"><LogoMark size={72} /></div>
-      <div>
-        <p className="eyebrow">NOTHING HERE YET</p>
-        <h2>The board is empty.</h2>
+      <div className="empty-icon" aria-hidden="true"><LogoMark size={40} /></div>
+      <div className="empty-copy">
+        <h2>The board is empty</h2>
         <p>Drop a file or share a key above. It appears here and on every other screen the second it lands.</p>
       </div>
     </div>
@@ -392,10 +393,9 @@ function EmptyBoard() {
 function EmptySearch({ onClear }) {
   return (
     <div className="empty-board empty-search">
-      <div className="empty-sticker" aria-hidden="true"><IconSearch width="44" height="44" /></div>
-      <div>
-        <p className="eyebrow">NO MATCHES</p>
-        <h2>Nothing matches that search.</h2>
+      <div className="empty-icon" aria-hidden="true"><IconSearch width="28" height="28" /></div>
+      <div className="empty-copy">
+        <h2>Nothing matches that search</h2>
         <p>Try another word, or clear the filters to see the whole board.</p>
         <button type="button" className="btn btn-small" onClick={onClear}>Clear search and filters</button>
       </div>
@@ -436,9 +436,8 @@ function ConfirmDialog({ item, items = [], kind = 'file', onCancel, onConfirm })
       onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
       {active ? (
-        <div className="modal-card sticker-card">
-          <div className="modal-icon danger-tint" aria-hidden="true"><IconTrash width="34" height="34" /></div>
-          <p className="eyebrow">REMOVE FROM THE BOARD</p>
+        <div className="modal-card">
+          <div className="modal-icon" aria-hidden="true"><IconTrash width="22" height="22" /></div>
           <h2 id="confirm-title">{bulk ? `Delete ${items.length} selected items?` : kind === 'text' ? 'Delete this text?' : 'Delete this file?'}</h2>
           <p className="modal-file-name">
             {bulk
@@ -453,7 +452,7 @@ function ConfirmDialog({ item, items = [], kind = 'file', onCancel, onConfirm })
                 : 'This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.'}
           </p>
           <div className="modal-actions">
-            <button type="button" className="btn" onClick={onCancel}>Keep it</button>
+            <button type="button" className="btn" onClick={onCancel}>Cancel</button>
             <button type="button" className="btn btn-danger" onClick={() => onConfirm(bulk ? items : item)}>
               {bulk ? `Delete ${items.length} items` : kind === 'text' ? 'Delete text' : 'Delete file'}
             </button>
@@ -522,6 +521,7 @@ export default function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [uploadExpiry, setUploadExpiry] = useState('');
+  const [composerMode, setComposerMode] = useState('files');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [bulkConfirm, setBulkConfirm] = useState(false);
   const searchInputRef = useRef(null);
@@ -1024,14 +1024,18 @@ export default function App() {
       const lower = event.key.toLowerCase();
       if (lower === 'u') {
         event.preventDefault();
-        fileInputRef.current?.click();
+        setComposerMode('files');
+        window.setTimeout(() => fileInputRef.current?.click(), 0);
         return;
       }
       if (!guestCollect && lower === 'n') {
         event.preventDefault();
-        const input = document.getElementById('text-body');
-        input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        input?.focus();
+        setComposerMode('text');
+        window.setTimeout(() => {
+          const input = document.getElementById('text-body');
+          input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          input?.focus();
+        }, 0);
         return;
       }
       if (!guestCollect && lower === 's') {
@@ -1432,23 +1436,21 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <div className="sun-wash" aria-hidden="true" />
       <Header room={room} themeToggle={ThemeToggle ? <ThemeToggle theme={theme} onChange={setTheme} /> : null} connection={connection} onLeave={handleLeave} />
 
       {status === 'loading' ? (
         <section className="center-stage">
-          <div className="splash-card sticker-card" role="status">
-            <div className="splash-logo"><LogoMark size={94} /></div>
-            <p>Checking the house...</p>
+          <div className="splash-card" role="status">
+            <div className="splash-logo"><LogoMark size={48} /></div>
+            <p>Opening the room…</p>
           </div>
         </section>
       ) : null}
 
       {status === 'error' ? (
         <section className="center-stage">
-          <div className="gate-card sticker-card">
-            <p className="eyebrow">THE BOARD IS OUT OF REACH</p>
-            <h1>We couldn't open the drop.</h1>
+          <div className="gate-card">
+            <h1>The board is unavailable</h1>
             <p className="lede">{fatal}</p>
             <button type="button" className="btn btn-primary" onClick={boot}>Try again</button>
           </div>
@@ -1462,27 +1464,123 @@ export default function App() {
       {status === 'ready' ? (
         <main className="site-main">
           <div className={`board-layout ${room?.host ? 'with-invite' : ''}`}>
+            {room?.host ? (
+              <InviteCard
+                room={room}
+                copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
+                onRotate={handleRotatePin}
+                rotating={rotatingPin}
+              />
+            ) : null}
             <div className="board-main">
+              <div className="board-head">
+                <div className="board-heading">
+                  <h1 className="board-title">
+                    {guestCollect ? 'Drop Box' : 'Room board'}
+                    {!guestCollect ? <span className="count-chip">{boardView.totalCount}</span> : null}
+                  </h1>
+                  <p className="room-sub">
+                    {guestCollect
+                      ? 'Upload files for the host. The board and shared text stay hidden.'
+                      : 'Files and notes shared on this Wi-Fi appear here for everyone.'}
+                  </p>
+                </div>
+                <div className="board-meta">
+                  <div className="manifest-strip" role="status" aria-live="polite">
+                    <span className={`manifest-live${connection === 'live' ? '' : ' is-reconnecting'}`}>
+                      <span className="live-dot" aria-hidden="true" />
+                      {connection === 'live' ? 'Live' : connection === 'reconnecting' ? 'Reconnecting' : 'Connecting'}
+                    </span>
+                    <span className="manifest-sep" aria-hidden="true">/</span>
+                    <span>{room?.host ? 'Host' : 'Guest'}</span>
+                    <span className="manifest-sep" aria-hidden="true">/</span>
+                    <span>{roomPresenceCount(room)} in room</span>
+                    <span className="manifest-sep" aria-hidden="true">/</span>
+                    <span>{isCollectMode ? 'Drop Box on' : 'Board open'}</span>
+                  </div>
+                  {!guestCollect && StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
+                </div>
+              </div>
               {isCollectMode && DropBoxBanner ? <DropBoxBanner host={Boolean(room?.host)} /> : null}
-              <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} inputRef={fileInputRef} />
-              {UploadOptions ? (
-                <UploadOptions
-                  value={uploadExpiry}
-                  onChange={(value) => setUploadExpiry(normalizeExpiryChoice(value))}
-                  showTextHint={!guestCollect}
-                />
-              ) : null}
+              <div className="composer-panel panel">
+                {!guestCollect ? (
+                  <div
+                    className="composer-tabs"
+                    role="tablist"
+                    aria-label="What to share"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                      event.preventDefault();
+                      const next = composerMode === 'files' ? 'text' : 'files';
+                      setComposerMode(next);
+                      window.setTimeout(() => document.getElementById(`composer-tab-${next}`)?.focus(), 0);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      id="composer-tab-files"
+                      role="tab"
+                      aria-selected={composerMode === 'files'}
+                      aria-controls="composer-files"
+                      tabIndex={composerMode === 'files' ? 0 : -1}
+                      className={`composer-tab${composerMode === 'files' ? ' is-active' : ''}`}
+                      onClick={() => setComposerMode('files')}
+                    >
+                      Files
+                    </button>
+                    <button
+                      type="button"
+                      id="composer-tab-text"
+                      role="tab"
+                      aria-selected={composerMode === 'text'}
+                      aria-controls="composer-text"
+                      tabIndex={composerMode === 'text' ? 0 : -1}
+                      className={`composer-tab${composerMode === 'text' ? ' is-active' : ''}`}
+                      onClick={() => setComposerMode('text')}
+                    >
+                      Text or key
+                    </button>
+                  </div>
+                ) : null}
+                <div
+                  id="composer-files"
+                  className="composer-body"
+                  role={guestCollect ? undefined : 'tabpanel'}
+                  aria-labelledby={guestCollect ? undefined : 'composer-tab-files'}
+                  hidden={!guestCollect && composerMode !== 'files'}
+                >
+                  <DropZone onFiles={handleFiles} isDragging={isDragging} setIsDragging={setIsDragging} maxFileBytes={room?.limits?.maxFileBytes || 0} inputRef={fileInputRef} />
+                  {UploadOptions ? (
+                    <UploadOptions
+                      value={uploadExpiry}
+                      onChange={(value) => setUploadExpiry(normalizeExpiryChoice(value))}
+                      showTextHint={!guestCollect}
+                    />
+                  ) : null}
+                </div>
+                {!guestCollect ? (
+                  <div
+                    id="composer-text"
+                    className="composer-body"
+                    role="tabpanel"
+                    aria-labelledby="composer-tab-text"
+                    hidden={composerMode !== 'text'}
+                  >
+                    <TextComposer onShare={handleShareText} maxTextBytes={room?.limits?.maxTextBytes || 8192} sharing={sharingText} />
+                  </div>
+                ) : null}
+              </div>
               {storageFull ? (
-                <div className="full-banner sticker-card" role="status">
-                  <IconAlert width="22" height="22" />
+                <div className="full-banner" role="status">
+                  <IconAlert width="20" height="20" />
                   <div>
                     <strong>The board is full.</strong>
                     <span>Delete a file to make room for new uploads.</span>
                   </div>
                 </div>
               ) : storageNearFull ? (
-                <div className="full-banner sticker-card is-near" role="status">
-                  <IconAlert width="22" height="22" />
+                <div className="full-banner is-near" role="status">
+                  <IconAlert width="20" height="20" />
                   <div>
                     <strong>The board is almost full.</strong>
                     <span>Delete a file to make room for new uploads.</span>
@@ -1492,14 +1590,6 @@ export default function App() {
               {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} onCancel={handleCancelUpload} /> : null}
               {!guestCollect ? (
                 <>
-                  <TextComposer onShare={handleShareText} maxTextBytes={room?.limits?.maxTextBytes || 8192} sharing={sharingText} />
-                  <div className="board-head">
-                    <div>
-                      <p className="eyebrow">{room?.host ? 'THE HOUSE BOARD' : 'SHARED ON THE HOUSE WI-FI'}</p>
-                      <h2>On the board <span className="count-chip">{boardView.totalCount}</span></h2>
-                    </div>
-                    {StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
-                  </div>
                   {BoardTools ? (
                     <BoardTools
                       query={query}
@@ -1570,12 +1660,6 @@ export default function App() {
             </div>
             {room?.host ? (
               <div className="side-stack">
-                <InviteCard
-                  room={room}
-                  copyButton={CopyInviteButton ? <CopyInviteButton joinUrl={room.joinUrl} onToast={addToast} /> : null}
-                  onRotate={handleRotatePin}
-                  rotating={rotatingPin}
-                />
                 <SettingsCard
                   settings={room.settings}
                   storage={room.storage}

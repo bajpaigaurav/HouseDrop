@@ -35,13 +35,12 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
   }
 
   return (
-    <form className="text-composer sticker-card" onSubmit={submit}>
+    <form className="text-composer" onSubmit={submit}>
       <div className="text-composer-head">
-        <div className="text-composer-icon" aria-hidden="true"><IconKey width="30" height="30" /></div>
-        <div>
-          <p className="eyebrow">TEXT OR KEY</p>
-          <h2>Share text or a key.</h2>
-          <p>No file needed. Paste it here and every screen can copy it.</p>
+        <div className="text-composer-icon" aria-hidden="true"><IconKey width="20" height="20" /></div>
+        <div className="text-composer-heading">
+          <h2>Share text or a key</h2>
+          <p>Paste a key, password, or note. Everyone in the room can copy it.</p>
         </div>
       </div>
       <div className="text-composer-fields">
@@ -51,7 +50,7 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
           className="text-label-input"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
-          placeholder="Label (optional), like Wi-Fi password or front door key"
+          placeholder="Label (optional), such as Wi-Fi password"
           maxLength={80}
         />
         <label className="visually-hidden" htmlFor="text-body">Text to share</label>
@@ -91,7 +90,6 @@ export function TextComposer({ onShare, maxTextBytes = 8192, sharing }) {
 
 export function TextCard({ note, onDelete, onCopy, onPin, isNew, selectable = false, selected = false, onToggleSelect }) {
   const [copied, setCopied] = useState(false);
-  const tilt = ((parseInt(note.id.slice(-2), 16) % 5) - 2) * 1.25;
 
   async function copy() {
     const ok = await onCopy?.(note);
@@ -101,7 +99,7 @@ export function TextCard({ note, onDelete, onCopy, onPin, isNew, selectable = fa
   }
 
   return (
-    <article className={`file-card text-card sticker-card${isNew ? ' is-new' : ''}${note.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`} style={{ '--tilt': `${tilt}deg` }}>
+    <article className={`file-card text-card${isNew ? ' is-new' : ''}${note.pinned ? ' is-pinned' : ''}${selectable ? ' is-selectable' : ''}${selected ? ' is-selected' : ''}`}>
       {selectable ? (
         <button
           type="button"
@@ -114,12 +112,16 @@ export function TextCard({ note, onDelete, onCopy, onPin, isNew, selectable = fa
           <span aria-hidden="true">{selected ? <IconCheck width="16" height="16" /> : null}</span>
         </button>
       ) : null}
+      <div className="file-peek text-peek" aria-hidden="true"><IconKey width="24" height="24" /></div>
       <div className="file-body text-card-body">
         <div className="text-card-top">
-          <span className="text-badge"><IconKey width="14" height="14" /> TEXT</span>
+          <span className="text-badge">Text</span>
           <span className="text-size">{formatBytes(note.bytes)}</span>
         </div>
-        <h3 className="file-name text-name" title={note.name}>{note.name}</h3>
+        <div className="file-title-row">
+          <h3 className="file-name text-name" title={note.name}>{note.name}</h3>
+          {isNew ? <span className="arrival-stamp">New</span> : null}
+        </div>
         <pre className="text-value" tabIndex={0} aria-label={`Shared text ${note.name}`}>{note.text}</pre>
         <p className="file-meta">
           <span>{note.author || 'Unknown device'}</span>

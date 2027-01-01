@@ -18,7 +18,7 @@ export function BoardTools({
   searchInputRef,
 }) {
   return (
-    <section className="board-tools sticker-card" aria-label="Search, filter and sort the board">
+    <section className="board-tools" aria-label="Search, filter and sort the board">
       <div className="board-search">
         <span className="board-search-icon" aria-hidden="true"><IconSearch width="19" height="19" /></span>
         <label className="visually-hidden" htmlFor="board-search">Search files, notes and uploaders</label>
@@ -74,7 +74,7 @@ export function BoardTools({
           </button>
           <button type="button" className="tool-button" onClick={onOpenShortcuts} aria-label="Open keyboard shortcuts" title="Keyboard shortcuts (?)">
             <IconKeyboard width="18" height="18" />
-            <span>Keys</span>
+            <span>Shortcuts</span>
           </button>
         </div>
       </div>
@@ -95,7 +95,7 @@ export function BulkBar({
   bundleHref,
 }) {
   return (
-    <section className="bulk-bar sticker-card" aria-label="Selected items">
+    <section className="bulk-bar" aria-label="Selected items">
       <div className="bulk-summary">
         <strong>{selectedCount} selected</strong>
         <button type="button" className="bulk-link" onClick={onSelectAll}>
@@ -140,8 +140,8 @@ export function UploadOptions({ value, onChange, showTextHint = true }) {
 
 export function DropBoxBanner({ host }) {
   return (
-    <section className="collect-banner sticker-card" role="status" aria-label="Drop Box mode">
-      <span className="collect-banner-icon" aria-hidden="true"><IconArchive width="24" height="24" /></span>
+    <section className="collect-banner" role="status" aria-label="Drop Box mode">
+      <span className="collect-banner-icon" aria-hidden="true"><IconArchive width="20" height="20" /></span>
       <div>
         <strong>Drop Box is on.</strong>
         <span>

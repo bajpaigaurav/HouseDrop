@@ -1,0 +1,170 @@
+HouseDrop
+Share files and notes on your Wi-Fi
+2 in room
+Wi-Fi only
+Switch to dark theme
+Invite people on this Wi-Fi
+Invite people
+Phones on the same Wi-Fi can join in seconds. No app to install.
+QR code to join HouseDrop
+House PIN 774084
+Change PIN
+http://192.168.1.6:53110/#pin=774084
+Copy
+Devices in the room
+In the room
+2 devices
+Host
+host
+mac
+Anyone with this PIN can delete files. Share it with the house, not with guests on the network.
+HouseDrop is serving plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use HTTPS or a local TLS proxy on untrusted networks.
+Room board
+Files and notes shared on this Wi-Fi appear here for everyone.
+Live
+Board open
+Storage used: 2.4 MB of 10 GB
+Storage
+2.4 MB of 10 GB
+What to share
+Files
+Text or key
+Upload files. Drop files here or press Enter to choose files.
+Add files
+Drop files here, choose files, drag from anywhere, or paste. Up to 1.0 GB each.
+Choose files
+Delete files
+Room default
+5 minutes
+1 hour
+24 hours
+Never
+Text notes have their own choice below.
+Search, filter and sort the board
+Search files, notes and uploaders
+Search files, notes, uploaders...
+Filter board items
+All
+Notes
+Pinned
+Sort board
+Newest first
+Oldest first
+Name A-Z
+Largest first
+Select
+Keyboard shortcuts (?)
+Open keyboard shortcuts
+Shortcuts
+11 items on the board
+Preview sse-secret.txt
+TXT
+sse-secret.txt
+28 B
+4 hr ago
+Unpin
+Unpin sse-secret.txt
+Preview
+Copy SHA-256
+Copy SHA-256 for sse-secret.txt
+Download
+Download sse-secret.txt
+Delete
+Delete sse-secret.txt
+Preview note.txt
+note.txt
+Downloaded 1×
+Unpin note.txt
+Copy SHA-256 for note.txt
+Download note.txt
+Delete note.txt
+Preview sample.pdf
+PDF
+sample.pdf
+455 B
+Downloaded 2×
+Unpin sample.pdf
+Copy SHA-256 for sample.pdf
+Download sample.pdf
+Delete sample.pdf
+Text
+43 B
+Wi-Fi
+Shared text Wi-Fi
+Network: Maple House Password: sunflower-42
+59 min ago
+Pin
+Pin text Wi-Fi
+Delete text Wi-Fi
+Preview drop-shot.txt
+drop-shot.txt
+25 B
+3 hr ago
+Pin drop-shot.txt
+Copy SHA-256 for drop-shot.txt
+Download drop-shot.txt
+Delete drop-shot.txt
+Preview paste-shot.txt
+paste-shot.txt
+24 B
+Pin paste-shot.txt
+Copy SHA-256 for paste-shot.txt
+Download paste-shot.txt
+Delete paste-shot.txt
+Preview guest-ui.txt
+guest-ui.txt
+Guest device
+29 B
+Pin guest-ui.txt
+Copy SHA-256 for guest-ui.txt
+Download guest-ui.txt
+Delete guest-ui.txt
+Preview guest-collect.txt
+guest-collect.txt
+Test Phone
+12 B
+Pin guest-collect.txt
+Copy SHA-256 for guest-collect.txt
+Download guest-collect.txt
+Delete guest-collect.txt
+Preview guest-normal.txt
+guest-normal.txt
+Pin guest-normal.txt
+Copy SHA-256 for guest-normal.txt
+Download guest-normal.txt
+Delete guest-normal.txt
+Preview sample.wav
+WAV
+sample.wav
+16 KB
+Pin sample.wav
+Copy SHA-256 for sample.wav
+Download sample.wav
+Delete sample.wav
+Preview darcy-proposal-video.mp4
+MP4
+darcy-proposal-video.mp4
+2.3 MB
+8 hr ago
+Pin darcy-proposal-video.mp4
+Copy SHA-256 for darcy-proposal-video.mp4
+Download darcy-proposal-video.mp4
+Delete darcy-proposal-video.mp4
+Host settings
+Room settings
+Changes apply to new files and text. Existing items keep their own timer and bytes.
+Drop Box mode
+Guests can upload files only. The board, previews, downloads and shared text stay hidden from them.
+Auto-delete new items
+5 min
+1 hr
+24 hr
+7 days
+Custom minutes
+Max file (MB)
+Board storage (MB)
+Max text (KB)
+In use now: 2.4 MB of 10 GB
+Save settings
+House Wi-Fi only. No cloud, no account, no upload to the internet.
+Anyone in the room can add, copy, or remove files and text.

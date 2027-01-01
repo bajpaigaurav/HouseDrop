@@ -3,14 +3,14 @@ const baseProps = {
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
-  strokeWidth: 2.4,
+  strokeWidth: 1.8,
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
   'aria-hidden': 'true',
   focusable: 'false',
 };
 
-export function LogoMark({ size = 46, className = '' }) {
+export function LogoMark({ size = 38, className = '' }) {
   return (
     <svg
       className={className}
@@ -21,12 +21,10 @@ export function LogoMark({ size = 46, className = '' }) {
       aria-hidden="true"
       focusable="false"
     >
-      <rect x="3" y="3" width="58" height="58" rx="14" fill="var(--panel)" stroke="var(--ink)" strokeWidth="4" />
-      <path d="M10 29 32 9l22 20" fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M14 27v25h36V27" fill="var(--accent)" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" />
-      <path d="M25 52V36h14v16" fill="var(--panel)" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" />
-      <path d="M32 40v9m0 0-4-4m4 4 4-4" fill="none" stroke="var(--teal)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="19" cy="19" r="4" fill="var(--sun)" stroke="var(--ink)" strokeWidth="3" />
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--mark-bg)" />
+      <path d="M18 27 32 15l14 12" fill="none" stroke="var(--mark-fg)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M21 26v20a3 3 0 0 0 3 3h16a3 3 0 0 0 3-3V26" fill="none" stroke="var(--mark-fg)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M32 20v14m0 0-5-5m5 5 5-5" fill="none" stroke="var(--mark-accent)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -50,18 +50,17 @@ export function ShortcutsDialog({ open, onClose, guestCollect = false }) {
       onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
       {open ? (
-        <div className="modal-card sticker-card shortcuts-card">
+        <div className="modal-card shortcuts-card">
           <div className="shortcuts-head">
-            <span className="shortcuts-icon" aria-hidden="true"><IconKeyboard width="24" height="24" /></span>
+            <span className="shortcuts-icon" aria-hidden="true"><IconKeyboard width="20" height="20" /></span>
             <div>
-              <p className="eyebrow">{guestCollect ? 'DROP BOX SHORTCUTS' : 'BOARD SHORTCUTS'}</p>
-              <h2 id="shortcuts-title">{guestCollect ? 'Upload from the keyboard.' : 'Move faster with the keys.'}</h2>
+              <h2 id="shortcuts-title">Keyboard shortcuts</h2>
             </div>
             <button type="button" className="icon-button" onClick={onClose} aria-label="Close keyboard shortcuts" title="Close">
               <IconClose width="22" height="22" />
             </button>
           </div>
-          <p className="shortcuts-copy">{guestCollect ? 'Drop Box mode keeps the board hidden while you upload.' : 'Shortcuts work when you are not typing in a field.'}</p>
+          <p className="shortcuts-copy">{guestCollect ? 'Drop Box mode keeps the board hidden while you upload.' : 'These work when you are not typing in a field.'}</p>
           <ul className="shortcuts-list">
             {shortcuts.map((shortcut) => (
               <li key={shortcut.label}>

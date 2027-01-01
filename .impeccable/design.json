@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2027-01-01T15:02:28.847Z",
+  "title": "Design System: HouseDrop Parcel Room",
+  "extensions": {
+    "colorMeta": {
+      "labelWhite": {
+        "role": "neutral",
+        "displayName": "Label White",
+        "canonical": "#F5F6F3",
+        "tonalRamp": [
+          "#0D0D0C",
+          "#262725",
+          "#424340",
+          "#60615E",
+          "#80817E",
+          "#A1A29F",
+          "#C4C4C2",
+          "#EBEBEA"
+        ]
+      },
+      "panelWhite": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0D0D0D",
+          "#262626",
+          "#424242",
+          "#606060",
+          "#808080",
+          "#A1A1A1",
+          "#C4C4C4",
+          "#EBEBEB"
+        ]
+      },
+      "paleSage": {
+        "role": "neutral",
+        "displayName": "Pale Sage",
+        "canonical": "#E7EFEC",
+        "tonalRamp": [
+          "#0B0E0D",
+          "#232826",
+          "#3E4442",
+          "#5B6260",
+          "#7B827F",
+          "#9CA3A1",
+          "#C0C6C3",
+          "#E8ECEB"
+        ]
+      },
+      "paleSageHover": {
+        "role": "neutral",
+        "displayName": "Pale Sage Hover",
+        "canonical": "#DDE9E4",
+        "tonalRamp": [
+          "#0A0E0D",
+          "#212825",
+          "#3C4541",
+          "#59635F",
+          "#78837F",
+          "#9AA4A0",
+          "#BEC6C3",
+          "#E6EDEA"
+        ]
+      },
+      "surfaceMuted": {
+        "role": "neutral",
+        "displayName": "Surface Muted",
+        "canonical": "#EDF1EE",
+        "tonalRamp": [
+          "#0C0E0D",
+          "#252725",
+          "#404341",
+          "#5E615F",
+          "#7E817F",
+          "#9FA2A0",
+          "#C2C5C3",
+          "#E9ECEA"
+        ]
+      },
+      "petrolInk": {
+        "role": "neutral",
+        "displayName": "Deep Petrol Ink",
+        "canonical": "#14262E",
+        "tonalRamp": [
+          "#060F13",
+          "#1C292F",
+          "#34454D",
+          "#50646D",
+          "#70848E",
+          "#92A5AE",
+          "#B7C7CF",
+          "#E1EDF3"
+        ]
+      },
+      "petrolSoft": {
+        "role": "neutral",
+        "displayName": "Petrol Soft",
+        "canonical": "#30464E",
+        "tonalRamp": [
+          "#060F12",
+          "#1A292F",
+          "#32464D",
+          "#4E656D",
+          "#6D858D",
+          "#90A6AE",
+          "#B5C8CF",
+          "#E0EEF3"
+        ]
+      },
+      "slateMute": {
+        "role": "neutral",
+        "displayName": "Slate Mute",
+        "canonical": "#5B6B70",
+        "tonalRamp": [
+          "#080E11",
+          "#1E282C",
+          "#374549",
+          "#546368",
+          "#738389",
+          "#95A5A9",
+          "#BAC7CB",
+          "#E3EDF0"
+        ]
+      },
+      "mistLine": {
+        "role": "neutral",
+        "displayName": "Mist Line",
+        "canonical": "#D8DFDB",
+        "tonalRamp": [
+          "#0B0E0D",
+          "#242725",
+          "#3F4441",
+          "#5C625F",
+          "#7C827E",
+          "#9DA3A0",
+          "#C0C5C3",
+          "#E8ECEA"
+        ]
+      },
+      "mistLineStrong": {
+        "role": "neutral",
+        "displayName": "Mist Line Strong",
+        "canonical": "#B8C4BF",
+        "tonalRamp": [
+          "#0A0E0D",
+          "#212825",
+          "#3C4541",
+          "#59635F",
+          "#78837F",
+          "#9AA4A0",
+          "#BEC6C3",
+          "#E6EDEA"
+        ]
+      },
+      "routingVermilion": {
+        "role": "primary",
+        "displayName": "Routing Vermilion",
+        "canonical": "#B83B1F",
+        "tonalRamp": [
+          "#290000",
+          "#530000",
+          "#7F0C00",
+          "#A92E11",
+          "#CF5237",
+          "#F07B60",
+          "#FFA68E",
+          "#FFD6C3"
+        ]
+      },
+      "routingVermilionDeep": {
+        "role": "primary",
+        "displayName": "Routing Vermilion Deep",
+        "canonical": "#9E3119",
+        "tonalRamp": [
+          "#270000",
+          "#4F0100",
+          "#7A1A03",
+          "#A33720",
+          "#C85941",
+          "#E98068",
+          "#FFAA94",
+          "#FFD8C8"
+        ]
+      },
+      "vermilionSoft": {
+        "role": "primary",
+        "displayName": "Vermilion Soft",
+        "canonical": "#F7E8E1",
+        "tonalRamp": [
+          "#110C09",
+          "#2D2421",
+          "#4A403B",
+          "#6A5D58",
+          "#8A7D77",
+          "#AB9F99",
+          "#CCC2BC",
+          "#F1E9E5"
+        ]
+      },
+      "vermilionTint": {
+        "role": "primary",
+        "displayName": "Vermilion Tint",
+        "canonical": "#FBEFE9",
+        "tonalRamp": [
+          "#100C0A",
+          "#2B2522",
+          "#49403C",
+          "#685E59",
+          "#887E78",
+          "#A99F9A",
+          "#CBC2BE",
+          "#F0EAE6"
+        ]
+      },
+      "vermilionLine": {
+        "role": "primary",
+        "displayName": "Vermilion Line",
+        "canonical": "#DBB5A7",
+        "tonalRamp": [
+          "#170905",
+          "#362018",
+          "#573B30",
+          "#78584B",
+          "#9A776A",
+          "#BA998D",
+          "#DABDB2",
+          "#FCE6DE"
+        ]
+      },
+      "mailboxSuccess": {
+        "role": "secondary",
+        "displayName": "Mailbox Success",
+        "canonical": "#27624C",
+        "tonalRamp": [
+          "#001209",
+          "#032E20",
+          "#184D3A",
+          "#346D57",
+          "#558E76",
+          "#7AAF98",
+          "#A4D0BC",
+          "#D4F4E5"
+        ]
+      },
+      "mailboxSuccessSoft": {
+        "role": "secondary",
+        "displayName": "Mailbox Success Soft",
+        "canonical": "#E4F0E9",
+        "tonalRamp": [
+          "#0A0E0C",
+          "#222824",
+          "#3C4540",
+          "#59635D",
+          "#79837D",
+          "#9AA49E",
+          "#BEC7C1",
+          "#E6EDE9"
+        ]
+      },
+      "warningOchre": {
+        "role": "secondary",
+        "displayName": "Warning Ochre",
+        "canonical": "#855210",
+        "tonalRamp": [
+          "#1C0600",
+          "#3E1D00",
+          "#623600",
+          "#865314",
+          "#A87339",
+          "#C89662",
+          "#E6BB90",
+          "#FFE5C5"
+        ]
+      },
+      "warningSoft": {
+        "role": "secondary",
+        "displayName": "Warning Soft",
+        "canonical": "#FBF3E3",
+        "tonalRamp": [
+          "#100D07",
+          "#2A261D",
+          "#474236",
+          "#666052",
+          "#867F71",
+          "#A7A193",
+          "#C9C3B8",
+          "#EFEBE2"
+        ]
+      },
+      "warningLine": {
+        "role": "secondary",
+        "displayName": "Warning Line",
+        "canonical": "#E5D3AC",
+        "tonalRamp": [
+          "#130C01",
+          "#2F250D",
+          "#4E4122",
+          "#6E5E3C",
+          "#8F7E5A",
+          "#AFA07E",
+          "#D0C3A6",
+          "#F4EAD5"
+        ]
+      },
+      "errorBrick": {
+        "role": "secondary",
+        "displayName": "Error Brick",
+        "canonical": "#A52A1A",
+        "tonalRamp": [
+          "#290000",
+          "#530000",
+          "#7E0E02",
+          "#A82F1F",
+          "#CE5340",
+          "#EE7B68",
+          "#FFA694",
+          "#FFD6C7"
+        ]
+      },
+      "errorSoft": {
+        "role": "secondary",
+        "displayName": "Error Soft",
+        "canonical": "#FBEAE6",
+        "tonalRamp": [
+          "#120C0A",
+          "#2D2422",
+          "#4B3F3C",
+          "#6B5D59",
+          "#8B7C79",
+          "#AC9E9A",
+          "#CDC1BE",
+          "#F2E9E7"
+        ]
+      },
+      "errorLine": {
+        "role": "secondary",
+        "displayName": "Error Line",
+        "canonical": "#E6B9B0",
+        "tonalRamp": [
+          "#180806",
+          "#381F1A",
+          "#593932",
+          "#7C554E",
+          "#9E756D",
+          "#BE978F",
+          "#DDBBB4",
+          "#FEE4DF"
+        ]
+      },
+      "focusTeal": {
+        "role": "secondary",
+        "displayName": "Focus Teal",
+        "canonical": "#1F6F78",
+        "tonalRamp": [
+          "#001216",
+          "#002E34",
+          "#004C54",
+          "#1D6C75",
+          "#438D96",
+          "#6CAEB6",
+          "#9ACFD6",
+          "#CCF4F9"
+        ]
+      },
+      "mediaStage": {
+        "role": "neutral",
+        "displayName": "Media Stage",
+        "canonical": "#0D171A",
+        "tonalRamp": [
+          "#090E10",
+          "#20282A",
+          "#3A4447",
+          "#576366",
+          "#768386",
+          "#98A4A7",
+          "#BCC6C9",
+          "#E5EDEF"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The single room title on the board."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Dialog titles and confirmation headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Composer headings, invite and settings titles, card names and empty states."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Board copy and body text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, metadata labels and compact status metadata."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Tabular data: PIN cells, counts, sizes, timestamps, receipts, hashes and extensions."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Compact controls, badges and metadata labels."
+      },
+      "controlCompact": {
+        "displayName": "Compact Control",
+        "purpose": "Dense settings inputs and preview labels."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons, chips, tabs and compact copy."
+      },
+      "input": {
+        "displayName": "Input",
+        "purpose": "Search and form inputs."
+      },
+      "controlStrong": {
+        "displayName": "Strong Control",
+        "purpose": "Field labels and small strong actions."
+      },
+      "bodyCompact": {
+        "displayName": "Body Compact",
+        "purpose": "Helper paragraphs and secondary copy."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "Gate and preview introductory copy."
+      },
+      "sectionTitle": {
+        "displayName": "Section Title",
+        "purpose": "Invite and Room settings headings."
+      },
+      "metric": {
+        "displayName": "Metric",
+        "purpose": "PIN cells and tabular summary values."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "HouseDrop brand wordmark."
+      },
+      "previewTitle": {
+        "displayName": "Preview Title",
+        "purpose": "Preview dialog filename heading."
+      },
+      "displayCompact": {
+        "displayName": "Display Compact",
+        "purpose": "Tablet-sized room title."
+      },
+      "displayPhone": {
+        "displayName": "Display Phone",
+        "purpose": "Phone-sized room title."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay",
+        "value": "0 24px 64px rgba(14, 25, 29, 0.24), 0 2px 8px rgba(14, 25, 29, 0.08)",
+        "purpose": "Modal dialogs and the toast stack only."
+      },
+      {
+        "name": "flat",
+        "value": "none",
+        "purpose": "Panels, toolbar, rows, header, invite/settings rail and composer. Borders carry the boundary."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "State and overlay settle easing."
+      },
+      {
+        "name": "stamp-in",
+        "value": "240ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Arrival stamp settles in with a tiny rise."
+      },
+      {
+        "name": "modal-in",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Dialog enters with opacity and a 6px rise."
+      },
+      {
+        "name": "toast-in",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Toast enters with opacity and a 6px rise."
+      },
+      {
+        "name": "state-transition",
+        "value": "150ms ease",
+        "purpose": "Button, input, chip and row color/border transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tablet",
+        "value": "980px"
+      },
+      {
+        "name": "compact",
+        "value": "720px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "narrow",
+        "value": "520px"
+      },
+      {
+        "name": "tiny",
+        "value": "380px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "buttonPrimary",
+      "description": "The main action in a room or dialog: dark petrol fill, 8px corners and 44px height.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Save settings</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid #14262E;border-radius:8px;background:#14262E;color:#FFFFFF;font:600 .875rem/1.2 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif;white-space:nowrap;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease}.ds-btn-primary:hover{background:#30464E;border-color:#30464E}.ds-btn-primary:focus-visible{outline:2px solid #1F6F78;outline-offset:2px}.ds-btn-primary:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "buttonSecondary",
+      "description": "Supporting actions in panels and dialogs: white fill, mist border and petrol text.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Cancel</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid #B8C4BF;border-radius:8px;background:#FFFFFF;color:#14262E;font:600 .875rem/1.2 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif;white-space:nowrap;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease}.ds-btn-secondary:hover{background:#EDF1EE;border-color:#5B6B70}.ds-btn-secondary:focus-visible{outline:2px solid #1F6F78;outline-offset:2px}"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Board search field with a 44px hit height, mist border and focus teal ring.",
+      "html": "<label class=\"ds-search\"><span class=\"ds-search-label\">Search the board</span><input class=\"ds-input\" type=\"search\" placeholder=\"Search files and text\" /></label>",
+      "css": ".ds-search{display:flex;flex-direction:column;gap:4px;color:#5B6B70;font:500 .75rem/1.4 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif}.ds-input{min-height:44px;padding:8px 10px;border:1px solid #B8C4BF;border-radius:8px;background:#FFFFFF;color:#14262E;font:400 .875rem/1.35 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif}.ds-input::placeholder{color:#5B6B70}.ds-input:hover{border-color:#5B6B70}.ds-input:focus-visible{border-color:#1F6F78;outline:2px solid #1F6F78;outline-offset:1px}"
+    },
+    {
+      "name": "Active Filter Chip",
+      "kind": "chip",
+      "refersTo": "chipActive",
+      "description": "Selection chip for board filters; the active chip is filled with petrol ink.",
+      "html": "<div class=\"ds-chips\" role=\"group\" aria-label=\"Board filters\"><button class=\"ds-chip\" type=\"button\">All</button><button class=\"ds-chip ds-chip-active\" type=\"button\" aria-pressed=\"true\">Files</button><button class=\"ds-chip\" type=\"button\">Notes</button></div>",
+      "css": ".ds-chips{display:flex;flex-wrap:wrap;gap:4px}.ds-chip{min-height:44px;min-width:44px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:#5B6B70;font:500 .82rem/1.2 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif;cursor:pointer}.ds-chip:hover{background:#FFFFFF;color:#14262E}.ds-chip-active{border-color:#14262E;background:#14262E;color:#FFFFFF}.ds-chip:focus-visible{outline:2px solid #1F6F78;outline-offset:2px}"
+    },
+    {
+      "name": "File Row",
+      "kind": "card",
+      "refersTo": "fileRow",
+      "description": "Standard pale-sage manifest row with a white preview tile, title, mono metadata and action cluster.",
+      "html": "<article class=\"ds-row\"><div class=\"ds-file-tile\"><span>PDF</span></div><div class=\"ds-row-body\"><strong>sample.pdf</strong><span>Host · 455 B · 4 hr ago · Downloaded 1×</span></div><div class=\"ds-row-actions\"><button type=\"button\" aria-label=\"Download sample.pdf\">↓</button></div></article>",
+      "css": ".ds-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #D8DFDB;border-radius:14px;background:#E7EFEC;color:#14262E;font-family:\"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif}.ds-file-tile{display:grid;place-items:center;flex:none;width:64px;height:64px;border:1px solid #D8DFDB;border-radius:8px;background:#FFFFFF;color:#30464E;font:500 .75rem/1.4 ui-monospace,\"SFMono-Regular\",Menlo,monospace}.ds-row-body{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}.ds-row-body strong{font-size:.9375rem;font-weight:650;line-height:1.35}.ds-row-body span{color:#5B6B70;font:500 .75rem/1.4 ui-monospace,\"SFMono-Regular\",Menlo,monospace;font-variant-numeric:tabular-nums}.ds-row-actions button{width:44px;height:44px;border:1px solid transparent;border-radius:8px;background:transparent;color:#5B6B70;font-size:18px;cursor:pointer}.ds-row-actions button:hover{background:#FFFFFF;color:#14262E}.ds-row-actions button:focus-visible{outline:2px solid #1F6F78;outline-offset:2px}"
+    },
+    {
+      "name": "Composer Tabs",
+      "kind": "custom",
+      "refersTo": "chipActive",
+      "description": "The Files / Text or key segmented strip at the top of the single composer panel.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\" aria-label=\"What to share\"><button class=\"ds-tab ds-tab-active\" type=\"button\" role=\"tab\" aria-selected=\"true\">Files</button><button class=\"ds-tab\" type=\"button\" role=\"tab\" aria-selected=\"false\">Text or key</button></div>",
+      "css": ".ds-tabs{display:flex;align-items:center;gap:4px;padding:8px 10px;border:1px solid #D8DFDB;border-radius:14px 14px 0 0;background:#E7EFEC}.ds-tab{min-height:44px;padding:0 12px;border:1px solid transparent;border-radius:6px;background:transparent;color:#5B6B70;font:600 .82rem/1.2 \"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif;cursor:pointer}.ds-tab:hover{background:#FFFFFF;color:#14262E}.ds-tab-active{border-color:#14262E;background:#14262E;color:#FFFFFF}.ds-tab:focus-visible{outline:2px solid #1F6F78;outline-offset:2px}"
+    },
+    {
+      "name": "Invite Panel",
+      "kind": "card",
+      "refersTo": "invitePanel",
+      "description": "Pale-sage host rail panel with a white QR frame, mono PIN cells and a device list.",
+      "html": "<aside class=\"ds-invite\"><div class=\"ds-invite-head\"><strong>Invite people</strong><span aria-hidden=\"true\">⌁</span></div><div class=\"ds-pin\"><span>7</span><span>7</span><span>4</span><span>0</span><span>8</span><span>4</span></div><p class=\"ds-invite-copy\">Phones on the same Wi-Fi can join in seconds. No app to install.</p></aside>",
+      "css": ".ds-invite{display:flex;flex-direction:column;gap:12px;max-width:340px;padding:18px;border:1px solid #D8DFDB;border-radius:14px;background:#E7EFEC;color:#14262E;font-family:\"Public Sans Variable\",\"Public Sans\",\"Segoe UI\",sans-serif}.ds-invite-head{display:flex;align-items:center;justify-content:space-between}.ds-invite-head strong{font-size:1.05rem;font-weight:650;line-height:1.3}.ds-invite-head span{color:#5B6B70}.ds-pin{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.ds-pin span{padding:5px 0;border:1px solid #D8DFDB;border-radius:6px;background:#EDF1EE;font:500 1.1rem/1.35 ui-monospace,\"SFMono-Regular\",Menlo,monospace;text-align:center;font-variant-numeric:tabular-nums}.ds-invite-copy{margin:0;color:#5B6B70;font-size:.82rem;line-height:1.5}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Parcel Room Manifest",
+    "overview": "HouseDrop is the shared mailroom for one household Wi-Fi: a calm, legible counter where every file, note and key is a routed parcel record. The interface is flat, quiet and scan-first. It refuses the former sticker-board collage of tilted cards, hard offset shadows, dotted wallpaper and playful oversized headings, and it refuses a generic dashboard by letting real room data, routing labels and arrival stamps carry the personality.\n\nThe host sees a trustworthy room at a glance: the room heading, live manifest strip and single composer lead the left column; invite/QR, room presence and settings sit in a narrow right rail. A guest sees the same grammar with fewer controls. Nothing decorative competes with the board, and the first viewport spends its height on items rather than chrome.\n\nImagery is inline SVG only: the house-drop mark, thin-stroke interface icons, file extension glyphs and the generated invite QR. There are no shipped raster assets, stock photos, texture fills or background illustrations.",
+    "keyCharacteristics": [
+      "Calm household mailroom world with label-white ground, pale sage panels, deep petrol ink and routing vermilion state accents.",
+      "One workhorse sans family with tabular mono only for data: counts, IDs, times, hashes and receipts.",
+      "Flat 1px hairline surfaces at rest; soft overlay elevation only for dialogs and toasts.",
+      "Standard web controls: 44px minimum touch targets, visible focus rings, predictable hover and disabled states.",
+      "A single tabbed composer, a live manifest strip and arrival stamps keep the room readable instead of busy."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Routing vermilion is a state signal: live status, arrival, selection and Drop Box emphasis. It must stay rare enough that a single New stamp or live dot reads immediately.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pale Sage Surface Rule",
+        "body": "Panels and rows are pale sage by default; white is reserved for controls, thumbnails, modals and content that needs to lift off the sage paper.",
+        "section": "colors"
+      },
+      {
+        "name": "The Grounded State Rule",
+        "body": "Live is vermilion, reconnect is ochre, saved is mailbox green and errors are brick. A state never borrows another state's color for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Legibility Floor Rule",
+        "body": "No visible text renders below 12px. Tiny decorative captions are removed rather than shrunk; technical values use mono, not a smaller sans.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Data Rule",
+        "body": "Quantities, times, sizes, counts and receipts use tabular numerals so values align and updating numbers do not jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Border-First Rule",
+        "body": "If a surface needs separation, draw a 1px mist line or shift to the next tonal paper step. Shadows are reserved for overlays that float above the page.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Tilt Rule",
+        "body": "Nothing rotates, sticks, tapes, tears or offsets like a scrapbook sticker. Edges align to the grid.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use the single tabbed composer for files and notes; only one composer body is visible at a time.",
+      "**Do** use Routing Vermilion for live state, arrival stamps and selection state, and preserve at least one exact accent mark at rest on the board.",
+      "**Do** keep Pale Sage as the surface of panels, rows, toolbar and host rail; use Panel White for controls and previews that must read as separate objects.",
+      "**Do** render timestamps, sizes, counts, PIN cells, hashes, storage values and download receipts in tabular mono.",
+      "**Do** keep the DOM order Invite, board, Room settings so keyboard focus follows the visible order on every breakpoint.",
+      "**Do** keep all interactive targets at least 44px high and preserve the Focus Teal ring on keyboard focus.",
+      "**Do** use flat 1px hairlines at rest and reserve the overlay shadow for dialogs and toasts.",
+      "**Do** respect `prefers-reduced-motion` by collapsing stamp, dialog and toast motion to near-zero duration."
+    ],
+    "donts": [
+      "**Don't** reintroduce tilted cards, hard offset shadows, dotted wallpaper, sticker badges, oversized playful headings or sun/cloud illustrations.",
+      "**Don't** use routing vermilion as a decorative fill for large or non-semantic areas; live, selected and arrival states are its only jobs.",
+      "**Don't** put gradients, glass, blur, noise or external image textures on surfaces.",
+      "**Don't** shrink visible labels below 12px to make a layout fit; restructure or stack instead.",
+      "**Don't** show a second panel-within-a-panel border for the Text or key composer; it is one panel with one tab body.",
+      "**Don't** mix presence numbers: the top-bar pill, manifest strip and invite device count must all use the shared deduped device count.",
+      "**Don't** let hover or focus depend on transform, rotation or layout shift; keep motion to color, border and small opacity/settle transitions.",
+      "**Don't** ship a raster asset or external font request; typography is self-hosted and imagery is inline SVG plus the generated QR data URL."
+    ]
+  }
+}
