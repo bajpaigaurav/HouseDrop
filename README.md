@@ -1,8 +1,46 @@
 # HouseDrop
 
-Share anything across the house Wi-Fi from a browser - files, links, keys or a quick note. No app, no account, no cloud.
+Share anything across the house Wi-Fi from a browser: files, links, keys or a quick note. No app, no account, no cloud.
+
+**Live site:** [bajpaigaurav.github.io/HouseDrop](https://bajpaigaurav.github.io/HouseDrop/) · [Quick start](#quick-start) · [Footprint](#footprint-node-vs-rust) · [API](#api-summary)
 
 Start one HouseDrop server on any computer on your home network. The backend is a small Rust (Tokio + Axum) binary and the browser app is the built React bundle. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
+
+## The problem HouseDrop solves
+
+A house can have an Android phone, an iPhone, two MacBooks, a Windows laptop and a Linux server in the cupboard. Every one of those screens can browse the same Wi-Fi. Getting one file from one screen to another is still surprisingly awkward.
+
+HouseDrop started from that exact friction. The author was moving files between Android, iPhone, MacBooks and Linux servers, and the options were all detours: message the file to yourself, find a USB cable, add every device to a cloud drive, or keep passing a flash disk around. AirDrop and Nearby Share help only inside their own ecosystems. Cloud drives need an account, internet access and a copy on someone else's computer.
+
+HouseDrop gives the household one small room on a computer it already leaves on:
+
+- **An Android phone can drop a photo for the MacBook** without installing an app or uploading it to a cloud account.
+- **A guest can get the Wi-Fi key** by opening a browser and copying a shared note.
+- **A Linux server can collect files from phones** while the board stays hidden from guests.
+- **The host sees the whole room live** over Server-Sent Events, with no refresh button.
+
+| Everyday problem | The usual detour | The HouseDrop path |
+| --- | --- | --- |
+| Phone to laptop | Message the file to yourself, or find a cable | Open the room and drop the file |
+| Android with an iPhone | AirDrop or Nearby Share stops at the ecosystem edge | One browser board both devices can open |
+| Sharing the Wi-Fi key | Read it aloud or send screenshots | Post a note everyone can copy in one tap |
+| A large video | Wait for a cloud upload, then download again | Stream it across the local network |
+| Guests need to send files | Give them a cloud folder or a messaging group | Turn on Drop Box mode: uploads only |
+
+**Who it is for:** households, roommates, home offices and small homelabs that trust their local Wi-Fi. It is for people who want a practical front door for their devices without turning their home network into a cloud account.
+
+**What it is not:** an internet file-sharing service, an encrypted-at-rest vault, an account system, a malware scanner or a replacement for automatic backups. See [What HouseDrop does not do](#what-housedrop-does-not-do).
+
+## Live landing page
+
+The public site is a single static page in `docs/`, served by GitHub Pages from the `main` branch `/docs` folder:
+
+- **Live:** [bajpaigaurav.github.io/HouseDrop](https://bajpaigaurav.github.io/HouseDrop/)
+- **Source:** `docs/index.html`, `docs/styles.css`, `docs/main.js`, `docs/assets/`
+- **No build step:** GitHub Pages serves the static files directly; fonts are self-hosted and the page makes no external requests unless you click a GitHub link.
+- **Made to explain and sell the idea:** the hero has a working sample handoff, the problem section names the everyday detours, the board section shows a real host screenshot, and the dark footprint section compares the Node and Rust runtimes.
+- **Local preview:** `python3 -m http.server 53120 --directory docs` and open `http://127.0.0.1:53120/`.
+- **Screenshot provenance:** `docs/assets/housedrop-room.png` is the unretouched `parcel-final4` desktop board capture from the app; `docs/assets/housedrop-room.provenance.txt` records the source path and dimensions.
 
 ## Feature pack
 
@@ -192,20 +230,62 @@ The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs h
 
 The property ledger for the room quota/reservation/commit/cancel/delete state and the new feature pack is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model, the session-token check, and the exhaustive board search/filter/sort and expiry-choice checks. `npm run test:feature` builds the release Rust backend and runs `verify/feature-proof.mjs` against a temporary HTTP server: it checks upload SHA-256, expiry bounds and errors, pin preservation, download receipts, media preview headers, ZIP bundle contents and errors, aborted-upload cleanup, Drop Box permissions and SSE filtering, restart persistence, and room storage invariants. Guest checks use the machine's LAN IPv4 address and are skipped only if no non-loopback interface exists.
 
-## Minimal footprint
+## Footprint: Node vs Rust
 
-The default runtime is the release Rust binary, not Node. Measured on the validation Mac (arm64, macOS):
+HouseDrop used to run as a Node/Express server. The default runtime is now one release Rust binary. The reduction is in the **running server footprint**, not in the frontend's feature set.
 
-| Measurement | Rust backend | Previous Node backend |
-| --- | ---: | ---: |
-| Idle app RSS | 10.0 MiB (TLS build) | 81.7 MiB |
-| Physical footprint | 3.4 MiB (TLS idle) | 37.6 MiB |
-| Threads | 11-12 | 12 |
-| Release binary | 5.5 MiB (with TLS) | requires Node + `node_modules` |
-| 32 MiB full download (localhost) | 0.04 s (~800 MB/s) | 0.029 s (~1.1 GB/s) |
-| 8 MiB range download (localhost) | 0.01 s | 0.008 s |
+All measurements below are on the validation Mac (arm64, macOS 27.0). "RSS" is the server process resident set. "Physical footprint" is the number from `vmmap -summary`, which is the better measure of memory the app actually owns.
 
-The app is CPU-idle when idle (`0.0%` current; near-zero CPU time after minutes of uptime). Large downloads use a 256 KB `ReaderStream` buffer and did not push physical footprint above about 5 MiB. Supervisor overhead (for example `npm` or a harness wrapper) is separate from the backend RSS; production can run `./rust/target/release/housedrop` directly.
+### Server footprint
+
+| Measurement | Earlier Node server | HouseDrop today (Rust) | What changed |
+| --- | ---: | ---: | --- |
+| Runtime required on the host | Node.js process | one static Rust binary | No Node runtime in production |
+| App source / server artifact | `server/` 76 KiB + installed dependencies | `rust/target/release/housedrop` 5.82 MiB (6,097,696 bytes) | Self-contained release binary |
+| Idle app RSS | 79.7-81.7 MiB | 10.0-12.6 MiB | Roughly 6.5-8x lower |
+| Idle physical footprint | 37.6 MiB | 3.4-4.1 MiB | Roughly 9-11x lower |
+| Peak physical footprint, four parallel 32 MiB downloads | 114.1 MiB | About 4.8 MiB | Roughly 24x lower |
+| RSS after a 20-round download soak | About 186 MiB plateau | Not soaked the same way; peak observed in a four-stream burst was about 4.8 MiB physical | No Node GC heap retaining external buffers |
+| Threads | 12 | 11-12 | Similar |
+| 32 MiB full download, localhost | 0.029 s (~1.1 GB/s) | 0.04 s (~800 MB/s) | Node was slightly faster in this micro-benchmark |
+| 8 MiB range download, localhost | 0.008 s | 0.01 s | Comparable |
+
+The old Node server needed an `npm`/`omp` wrapper when started that way; those wrappers added about 136 MiB of separate RSS. The numbers above count only the app process, not the wrapper. Production can run `./rust/target/release/housedrop` directly, so that wrapper memory disappears too.
+
+HouseDrop is CPU-idle at rest (`0.0%` current; near-zero CPU time after minutes of uptime). Large downloads stream through a 256 KiB `ReaderStream` buffer and did not push physical footprint above about 5 MiB. The Rust server does not use a garbage-collected heap or retain Node's external buffers after a burst download.
+
+### Build and deployment footprint
+
+The browser bundle grew when the ten feature-pack additions and self-hosted variable font were added. That is the honest tradeoff: the server got much smaller, while the browser app got a little larger.
+
+| Artifact | Earlier baseline | Current | Notes |
+| --- | ---: | ---: | --- |
+| Frontend `dist/` | 304 KiB (pre-feature pack) | 383.7 KiB (392,937 bytes) | Ten features, extra preview logic and self-hosted Public Sans |
+| JavaScript bundle | Vite/React bundle | 289,919 bytes (87.5 KiB gzip) | Single app bundle |
+| CSS bundle | Vite CSS bundle | 43,268 bytes (8.6 KiB gzip) | Parcel Room design system and responsive rules |
+| Web fonts | No local font file counted here | 58,276 bytes, four WOFF2 files | Self-hosted; no CDN request at runtime |
+| Rust release binary | Not shipped (Node backend) | 6,097,696 bytes (5.82 MiB) | TLS-enabled release build |
+| Shipped app total | Node runtime + `server/` + `dist/` + installed dependencies | Binary + `dist/` = about 6.2 MiB | No Node runtime needed to serve it |
+| Installed `node_modules` | 51 MiB (build/dev toolchain) | 51 MiB (build/dev toolchain) | Build-time only; not needed once the binary and `dist/` exist |
+| Runtime data | Small JSON + files under `data/` | Same: 8 KiB for an empty room | User file bytes are separate from the footprint above |
+| Landing page `docs/` | Legacy repo did not have a public site | 236 KiB | Static GitHub Pages source, including screenshot and font |
+
+### How to measure it again
+
+On macOS, while HouseDrop is running:
+
+```bash
+PID=$(lsof -nP -iTCP:3000 -sTCP:LISTEN -t | head -1)
+ps -o pid,rss,vsz,etime,command -p "$PID"
+vmmap -summary "$PID" | grep -E 'Physical footprint|Malloc|TOTAL'
+stat -f '%z bytes %N' rust/target/release/housedrop
+du -sk dist
+find dist -type f -exec stat -f '%z %N' {} \; | awk '{s+=$1} END {printf "%d bytes = %.1f KiB\\n", s, s/1024}'
+```
+
+RSS includes shared library pages; `vmmap -summary` physical footprint is the better app-owned number. The Node baseline came from a real Node v24 `node server/index.js` process on the same Mac; the Rust numbers come from the release binary built from this repository. The 32 MiB download timings are localhost micro-benchmarks, not a network throughput promise. The current landing page adds a separate `docs/` static directory (about 236 KiB including the screenshot and font); it is not part of the running app.
+
+The old Node server stays in `server/index.js` as a regression reference (`npm run start:node`), but the default `npm start` builds and runs the Rust binary. Do not deploy the legacy Node server unless you are intentionally comparing behavior.
 
 ## Rust backend development
 
@@ -230,6 +310,8 @@ cargo build --release --manifest-path rust/Cargo.toml
 - `server/` - legacy Node/Express backend reference, kept for regression parity.
 - `src/` - React frontend, icons, styles, pure board-view/expiry helpers, and feature modules under `src/features/`.
 - `public/` - favicon and static public assets.
+- `docs/` - single-page GitHub Pages landing site (`index.html`, `styles.css`, `main.js`, `assets/`); static and self-hosted.
+- `DESIGN.md`, `PRODUCT.md`, `.impeccable/` - Parcel Room design system, product truth, surface brief and landing provenance.
 - `test/` - Node test runner tests.
 - `verify/` - room-property checker, board-view property checker, real HTTP feature proof, session check, ledger and red proofs.
 - `data/` - runtime files (ignored).
