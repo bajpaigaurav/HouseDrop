@@ -1,8 +1,8 @@
 # HouseDrop
 
-Share anything across the house Wi-Fi from a browser. No app, no account, no cloud.
+Share anything across the house Wi-Fi from a browser - files, links, keys or a quick note. No app, no account, no cloud.
 
-Start one Node server on any computer on your home network. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files together. Files stay in the server's `data/` folder and never leave your network.
+Start one Node server on any computer on your home network. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
 
 ## Quick start
 
@@ -24,7 +24,7 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 | `npm start` | Builds the frontend, then serves the app and API. |
 | `npm run build` | Builds the React frontend into `dist/`. |
 | `npm test` | Runs the unit and integration tests. |
-| `npm run check` | Builds and runs the tests. |
+| `npm run check` | Builds, runs the tests and the property checks. |
 
 ## How it works
 
@@ -32,11 +32,13 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
+- Text and keys are posted to `/api/texts`, stored as JSON metadata under a random UUID, and listed on every open screen through SSE; text can be copied in one tap and removed by anyone in the room.
 - Deleting a file moves it to a temporary trash for 8 seconds so the board can offer Undo, then permanently removes its bytes and metadata; every open screen removes it immediately.
+- Deleting shared text removes it from every open screen immediately.
 
 Everything is stored in `data/`:
 - `data/files/<uuid>` - file bytes
-- `data/state.json` - file metadata
+- `data/state.json` - file and shared-text metadata
 - `data/settings.json` - generated PIN and session secret (file mode 0600)
 
 `data/` is ignored by git. To start fresh, stop the server and remove `data/`.
@@ -52,6 +54,8 @@ Copy `.env.example` to `.env` if you want to change defaults. The server reads `
 | `DATA_DIR` | `./data` | Folder for files, metadata and settings. |
 | `MAX_FILE_MB` | `1024` | Maximum size of one upload in MB. |
 | `MAX_STORAGE_MB` | `10240` | Maximum total bytes of files plus in-flight reservations. |
+| `MAX_TEXT_BYTES` | `8192` | Maximum UTF-8 bytes for one shared text note. |
+| `MAX_TEXTS` | `100` | Maximum number of shared text notes in the room. |
 | `HOUSEDROP_PIN` | generated | Optional fixed join PIN, 4 to 12 digits. |
 | `SESSION_SECRET` | generated | Optional 32+ character session-signing secret. |
 | `SESSION_TTL_HOURS` | `24` | Session lifetime in hours. Use a shorter value on shared devices. |
@@ -87,7 +91,7 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 
 - No HTTPS/TLS by default. On an untrusted network, put it behind a local TLS reverse proxy or use a trusted VLAN.
 - No encryption at rest. Files on disk are readable by anyone with access to the server's `data/` folder.
-- No accounts or per-user permissions. Anyone with the room PIN can upload, download and delete any file in the room.
+- No accounts or per-user permissions. Anyone with the room PIN can upload, download, copy and delete any file or shared text in the room.
 - No multi-room support, file versioning, automatic expiry, backups, resumable uploads, or video/audio transcoding.
 - Not safe to expose directly to the internet or a public proxy.
 
@@ -100,13 +104,16 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 | `POST` | `/api/session` | anyone with PIN | Exchange the PIN for a session cookie. |
 | `POST` | `/api/session/logout` | joined | Clear the session cookie and leave the room. |
 | `POST` | `/api/host/rotate-pin` | host only | Regenerate the PIN, rotate the session secret, and sign out guests. |
+| `GET` | `/api/texts` | joined | List shared text notes and text limits. |
+| `POST` | `/api/texts` | joined | Share a text note as JSON with `name` and `text` (max `MAX_TEXT_BYTES` UTF-8 bytes, max `MAX_TEXTS` notes). |
+| `DELETE` | `/api/texts/:id` | joined | Delete a shared text note. |
 | `GET` | `/api/files` | joined | List files and storage usage. |
 | `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
 | `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment. |
 | `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images and text-like files. |
 | `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata; returns `undoWindowMs`. |
 | `POST` | `/api/files/:id/restore` | joined | Restore a just-deleted file during the undo window. |
-| `GET` | `/api/events` | joined | SSE stream for file and presence updates. |
+| `GET` | `/api/events` | joined | SSE stream for file, text and presence updates. |
 
 All mutating API calls require the `X-HouseDrop: 1` header. Browser clients also need a same-origin context.
 
@@ -116,7 +123,7 @@ All mutating API calls require the `X-HouseDrop: 1` header. Browser clients also
 npm test
 ```
 
-The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs host access, upload/download byte equality (including SHA-256), zero-byte and binary files, quota and oversize refusals, restart persistence, path-traversal refusals, cross-origin and missing-header mutation blocks, safe previews/download headers, and two-client SSE updates.
+The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs host access, upload/download byte equality (including SHA-256), zero-byte and binary files, quota and oversize refusals, shared-text limits and live removal, restart persistence, path-traversal refusals, cross-origin and missing-header mutation blocks, safe previews/download headers, and two-client SSE updates.
 
 The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model and the sampled session-token checks.
 

@@ -7,6 +7,7 @@ import {
   previewInfo,
   sanitizeFilename,
   sanitizeMime,
+  sanitizeTextName,
   verifySession,
 } from '../server/auth.js';
 
@@ -39,6 +40,15 @@ test('filenames are stripped of paths, control characters and unsafe header char
   assert.equal(sanitizeFilename('...'), 'file');
   assert.equal(sanitizeFilename('café photo.jpg'), 'café photo.jpg');
   assert.equal(sanitizeFilename(`${'a'.repeat(200)}.txt`).length, 180);
+});
+
+test('text labels are stripped of control and path-like characters', () => {
+  assert.equal(sanitizeTextName('Front door key'), 'Front door key');
+  assert.equal(sanitizeTextName('bad\nname\u0000'), 'bad name');
+  assert.equal(sanitizeTextName('../secret/key'), '.. secret key');
+  assert.equal(sanitizeTextName(''), 'Shared text');
+  assert.equal(sanitizeTextName(undefined), 'Shared text');
+  assert.equal(sanitizeTextName('a'.repeat(200)).length, 80);
 });
 
 test('mime and preview classification stay conservative', () => {

@@ -141,6 +141,15 @@ export function IconWifi(props) {
   );
 }
 
+export function IconKey(props) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="8" cy="15" r="4" />
+      <path d="m11 12 9-9m-3 0 3 3m-6 1 2 2" />
+    </svg>
+  );
+}
+
 export function IconCopy(props) {
   return (
     <svg {...baseProps} {...props}>

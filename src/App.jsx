@@ -19,7 +19,9 @@ import {
   LogoMark,
 } from './icons.jsx';
 import { features } from './features.js';
+import { copyText } from './clipboard.js';
 import { getFocusable, trapTabFocus } from './focus.js';
+import { TextCard, TextComposer } from './TextShare.jsx';
 import { formatBytes, timeAgo } from './util.js';
 
 const MAX_PIN = 12;
@@ -312,30 +314,30 @@ function EmptyBoard() {
       <div>
         <p className="eyebrow">NOTHING PINNED YET</p>
         <h2>The board is empty.</h2>
-        <p>Drop the first file above. It appears here and on every other screen the second it lands.</p>
+        <p>Drop a file or share a key above. It appears here and on every other screen the second it lands.</p>
       </div>
     </div>
   );
 }
 
-function ConfirmDialog({ file, onCancel, onConfirm }) {
+function ConfirmDialog({ item, kind = 'file', onCancel, onConfirm }) {
   const dialogRef = useRef(null);
   const previousFocusRef = useRef(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (file && !dialog.open) {
+    if (item && !dialog.open) {
       previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
       const items = getFocusable(dialog);
       (items[0] || dialog).focus();
-    } else if (!file) {
+    } else if (!item) {
       if (dialog.open) dialog.close();
       const previous = previousFocusRef.current;
       previousFocusRef.current = null;
       if (previous?.isConnected) previous.focus();
     }
-  }, [file]);
+  }, [item]);
   return (
     <dialog
       ref={dialogRef}
@@ -346,16 +348,22 @@ function ConfirmDialog({ file, onCancel, onConfirm }) {
       onClick={(event) => { if (event.target === dialogRef.current) onCancel(); }}
       onKeyDown={(event) => trapTabFocus(event, dialogRef.current)}
     >
-      {file ? (
+      {item ? (
         <div className="modal-card sticker-card">
           <div className="modal-icon danger-tint" aria-hidden="true"><IconTrash width="34" height="34" /></div>
           <p className="eyebrow">REMOVE FROM THE BOARD</p>
-          <h2 id="confirm-title">Delete this file?</h2>
-          <p className="modal-file-name">{file.name}</p>
-          <p className="modal-copy">This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.</p>
+          <h2 id="confirm-title">{kind === 'text' ? 'Delete this text?' : 'Delete this file?'}</h2>
+          <p className="modal-file-name">{item.name}</p>
+          <p className="modal-copy">
+            {kind === 'text'
+              ? 'This removes the text for everyone on the house Wi-Fi.'
+              : 'This removes the file for everyone on the house Wi-Fi. You can undo it for a few seconds.'}
+          </p>
           <div className="modal-actions">
             <button type="button" className="btn" onClick={onCancel}>Keep it</button>
-            <button type="button" className="btn btn-danger" onClick={() => onConfirm(file)}>Delete file</button>
+            <button type="button" className="btn btn-danger" onClick={() => onConfirm(item)}>
+              {kind === 'text' ? 'Delete text' : 'Delete file'}
+            </button>
           </div>
         </div>
       ) : null}
@@ -395,15 +403,18 @@ export default function App() {
   const [status, setStatus] = useState('loading');
   const [room, setRoom] = useState(null);
   const [files, setFiles] = useState([]);
+  const [texts, setTexts] = useState([]);
   const [fatal, setFatal] = useState('');
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [joining, setJoining] = useState(false);
   const [connection, setConnection] = useState('connecting');
   const [rotatingPin, setRotatingPin] = useState(false);
+  const [sharingText, setSharingText] = useState(false);
   const [uploads, setUploads] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [confirmFile, setConfirmFile] = useState(null);
+  const [confirmText, setConfirmText] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [freshIds, setFreshIds] = useState(() => new Set());
@@ -461,11 +472,20 @@ export default function App() {
   const enterRoom = useCallback(async (roomData) => {
     setRoom(roomData);
     setStatus('loading');
-    const fileResponse = await fetch('/api/files', { credentials: 'same-origin' });
-    if (!fileResponse.ok) throw new Error('Could not open the board.');
+    const [fileResponse, textResponse] = await Promise.all([
+      fetch('/api/files', { credentials: 'same-origin' }),
+      fetch('/api/texts', { credentials: 'same-origin' }),
+    ]);
+    if (!fileResponse.ok || !textResponse.ok) throw new Error('Could not open the board.');
     const filePayload = await fileResponse.json();
+    const textPayload = await textResponse.json();
     setFiles(Array.isArray(filePayload.files) ? filePayload.files : []);
-    setRoom((current) => current ? { ...current, storage: filePayload.storage || current.storage } : current);
+    setTexts(Array.isArray(textPayload.texts) ? textPayload.texts : []);
+    setRoom((current) => current ? {
+      ...current,
+      storage: filePayload.storage || current.storage,
+      limits: { ...current.limits, ...(textPayload.limits || {}) },
+    } : current);
     setStatus('ready');
   }, []);
 
@@ -521,13 +541,24 @@ export default function App() {
     setConnection('connecting');
     const source = new EventSource('/api/events');
     source.onopen = () => setConnection('live');
-    const refreshFiles = () => {
-      fetch('/api/files', { credentials: 'same-origin' })
-        .then((response) => response.ok ? response.json() : null)
-        .then((data) => {
-          if (cancelled || !data) return;
-          if (Array.isArray(data.files)) setFiles(data.files);
-          if (data.storage) setRoom((current) => current ? { ...current, storage: data.storage } : current);
+    const refreshBoard = () => {
+      Promise.all([
+        fetch('/api/files', { credentials: 'same-origin' }),
+        fetch('/api/texts', { credentials: 'same-origin' }),
+      ])
+        .then(async ([fileResponse, textResponse]) => {
+          if (!fileResponse.ok || !textResponse.ok) return null;
+          return Promise.all([fileResponse.json(), textResponse.json()]);
+        })
+        .then(([fileData, textData]) => {
+          if (cancelled || !fileData || !textData) return;
+          if (Array.isArray(fileData.files)) setFiles(fileData.files);
+          if (Array.isArray(textData.texts)) setTexts(textData.texts);
+          setRoom((current) => current ? {
+            ...current,
+            storage: fileData.storage || current.storage,
+            limits: { ...current.limits, ...(textData.limits || {}) },
+          } : current);
         })
         .catch(() => {
           // Keep the last known board if the reconcile fails.
@@ -538,7 +569,7 @@ export default function App() {
       try { payload = JSON.parse(event.data); } catch { return; }
       if (payload.type === 'hello') {
         setConnection('live');
-        refreshFiles();
+        refreshBoard();
         setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
       } else if (payload.type === 'presence') {
         setRoom((current) => current ? { ...current, online: payload.online ?? current.online, storage: payload.storage || current.storage } : current);
@@ -555,6 +586,16 @@ export default function App() {
           return current.filter((file) => file.id !== payload.id);
         });
         setRoom((current) => current ? { ...current, storage: payload.storage || current.storage } : current);
+      }
+      if (payload.type === 'text-added' && payload.text) {
+        setTexts((current) => [payload.text, ...current.filter((note) => note.id !== payload.text.id)]);
+        markFresh(payload.text.id);
+      }
+      if (payload.type === 'text-removed' && payload.id) {
+        if (payload.name && !localDeleteIds.current.has(payload.id)) {
+          addToast(`Removed: ${payload.name}`, 'info');
+        }
+        setTexts((current) => current.filter((note) => note.id !== payload.id));
       }
     };
     source.onmessage = onMessage;
@@ -714,6 +755,67 @@ export default function App() {
     }
   }
 
+  async function handleShareText({ name, text }) {
+    if (sharingText) return false;
+    setSharingText(true);
+    try {
+      const response = await fetch('/api/texts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-HouseDrop': '1' },
+        body: JSON.stringify({ name, text }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Could not share that text.');
+      const note = data.text;
+      setTexts((current) => [note, ...current.filter((item) => item.id !== note.id)]);
+      if (data.limits) {
+        setRoom((current) => current ? { ...current, limits: { ...current.limits, ...data.limits } } : current);
+      }
+      markFresh(note.id);
+      addToast(note.name === 'Shared text' ? 'Shared a note' : `Shared ${note.name}`);
+      return true;
+    } catch (error) {
+      addToast(error.message || 'Could not share that text.', 'error');
+      return false;
+    } finally {
+      setSharingText(false);
+    }
+  }
+
+  async function handleCopyText(note) {
+    const ok = await copyText(note.text);
+    if (ok) addToast(`Copied ${note.name}`);
+    else addToast('Copy is blocked here. Select the text and copy it.', 'error');
+    return ok;
+  }
+
+  async function handleDeleteText(note) {
+    setConfirmText(null);
+    localDeleteIds.current.add(note.id);
+    try {
+      const response = await fetch(`/api/texts/${encodeURIComponent(note.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-HouseDrop': '1' },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 404) {
+          setTexts((current) => current.filter((item) => item.id !== note.id));
+          return;
+        }
+        throw new Error(data.message || 'Could not delete that text.');
+      }
+      setTexts((current) => current.filter((item) => item.id !== note.id));
+      addToast(`Deleted ${note.name}`);
+    } catch (error) {
+      addToast(error.message || 'Could not delete that text.', 'error');
+    } finally {
+      window.setTimeout(() => localDeleteIds.current.delete(note.id), 6000);
+    }
+  }
+
   async function handleRotatePin() {
     if (rotatingPin) return;
     setRotatingPin(true);
@@ -755,7 +857,10 @@ export default function App() {
     localDeleteIds.current.clear();
     setRoom(null);
     setFiles([]);
+    setTexts([]);
     setUploads([]);
+    setConfirmFile(null);
+    setConfirmText(null);
     setToasts([]);
     setPin('');
     setPinError('');
@@ -827,22 +932,29 @@ export default function App() {
                 </div>
               ) : null}
               {UploadQueue ? <UploadQueue uploads={uploads} onDismiss={dismissUpload} /> : null}
+              <TextComposer onShare={handleShareText} maxTextBytes={room?.limits?.maxTextBytes || 8192} sharing={sharingText} />
               <div className="board-head">
                 <div>
                   <p className="eyebrow">{room?.host ? 'THE HOUSE BOARD' : 'SHARED ON THE HOUSE WI-FI'}</p>
-                  <h2>On the board <span className="count-chip">{files.length}</span></h2>
+                  <h2>On the board <span className="count-chip">{files.length + texts.length}</span></h2>
                 </div>
                 {StorageMeter ? <StorageMeter storage={room?.storage} compact /> : null}
               </div>
+              {texts.length ? (
+                <div className="file-grid text-grid">
+                  {texts.map((note) => (
+                    <TextCard key={note.id} note={note} onDelete={setConfirmText} onCopy={handleCopyText} isNew={freshIds.has(note.id)} />
+                  ))}
+                </div>
+              ) : null}
               {files.length ? (
                 <div className="file-grid">
                   {files.map((file) => (
                     <FileCard key={file.id} file={file} onPreview={setPreviewFile} onDelete={setConfirmFile} previewsEnabled={previewsEnabled} isNew={freshIds.has(file.id)} />
                   ))}
                 </div>
-              ) : (
-                <EmptyBoard />
-              )}
+              ) : null}
+              {!files.length && !texts.length ? <EmptyBoard /> : null}
             </div>
             {room?.host ? (
               <InviteCard
@@ -855,15 +967,22 @@ export default function App() {
           </div>
           <footer className="site-footer">
             <span><IconLock width="16" height="16" /> House Wi-Fi only. No cloud, no account, no upload to the internet.</span>
-            <span>Anyone in the room can add, download, or remove files.</span>
+            <span>Anyone in the room can add, copy, or remove files and text.</span>
           </footer>
         </main>
       ) : null}
 
       <ConfirmDialog
-        file={confirmFile}
-        onCancel={() => setConfirmFile(null)}
-        onConfirm={handleDelete}
+        item={confirmFile || confirmText}
+        kind={confirmText ? 'text' : 'file'}
+        onCancel={() => { setConfirmFile(null); setConfirmText(null); }}
+        onConfirm={(item) => {
+          if (confirmText) {
+            handleDeleteText(item);
+          } else {
+            handleDelete(item);
+          }
+        }}
       />
       {PreviewDialog ? (
         <PreviewDialog

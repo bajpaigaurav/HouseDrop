@@ -61,6 +61,19 @@ async function upload(base, name, body, options = {}) {
   return { response, data };
 }
 
+async function shareText(base, { name, text, cookie } = {}) {
+  const response = await fetch(`${base}/api/texts`, {
+    method: 'POST',
+    headers: mutationHeaders({
+      'Content-Type': 'application/json',
+      ...(cookie ? { Cookie: cookie } : {}),
+    }),
+    body: JSON.stringify({ name, text }),
+  });
+  const data = await response.json().catch(() => null);
+  return { response, data };
+}
+
 function getCookie(response) {
   const setCookie = response.headers.getSetCookie?.()[0] || response.headers.get('set-cookie') || '';
   return setCookie.split(';')[0];
@@ -166,7 +179,12 @@ test('health headers and host invite are present; the host gets the PIN and QR',
     assert.match(room.qrDataUrl, /^data:image\/png;base64,/);
     assert.match(room.joinUrl, new RegExp(`#pin=${PIN}$`));
     assert.ok(Array.isArray(room.lanUrls));
-    assert.deepEqual(room.limits, { maxFileBytes: 1024 * 1024 * 1024, maxStorageBytes: 10 * 1024 * 1024 * 1024 });
+    assert.deepEqual(room.limits, {
+      maxFileBytes: 1024 * 1024 * 1024,
+      maxStorageBytes: 10 * 1024 * 1024 * 1024,
+      maxTextBytes: 8192,
+      maxTexts: 100,
+    });
   });
 });
 
@@ -181,6 +199,7 @@ test('a guest on the LAN must join with the PIN and receives a scoped session', 
     assert.equal(room.pin, undefined);
     assert.equal(room.qrDataUrl, undefined);
     assert.equal((await fetch(`${lanBase}/api/files`)).status, 401);
+    assert.equal((await fetch(`${lanBase}/api/texts`)).status, 401);
     assert.equal((await fetch(`${lanBase}/api/events`)).status, 401);
     assert.equal((await fetch(`${lanBase}/`)).status, 503);
     const unauthDelete = await fetch(`${lanBase}/api/files/00000000-0000-4000-8000-000000000000`, {
@@ -233,9 +252,90 @@ test('a guest on the LAN must join with the PIN and receives a scoped session', 
     const filesResponse = await fetch(`${lanBase}/api/files`, { headers: { Cookie: cookie } });
     assert.equal(filesResponse.status, 200);
     assert.deepEqual((await filesResponse.json()).files, []);
+    const textsResponse = await fetch(`${lanBase}/api/texts`, { headers: { Cookie: cookie } });
+    assert.equal(textsResponse.status, 200);
+    assert.deepEqual((await textsResponse.json()).texts, []);
 
     const forged = await fetch(`${lanBase}/api/files`, { headers: { Cookie: 'hd_session=forged.value' } });
     assert.equal(forged.status, 401);
+  });
+});
+
+test('host shares text live, lists it, enforces limits, and deletes it', async () => {
+  await withServer({ maxTextBytes: 64, maxTexts: 2 }, async ({ base }) => {
+    const stream = await openSse(`${base}/api/events`);
+    try {
+      await stream.waitFor((event) => event.type === 'hello');
+
+      const noHeader = await fetch(`${base}/api/texts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'missing header' }),
+      });
+      assert.equal(noHeader.status, 403);
+      assert.equal((await noHeader.json()).error, 'CSRF_HEADER');
+
+      const first = await shareText(base, { name: 'Front door key', text: 'key-abc-123' });
+      assert.equal(first.response.status, 201);
+      assert.equal(first.data.text.name, 'Front door key');
+      assert.equal(first.data.text.text, 'key-abc-123');
+      assert.equal(first.data.text.bytes, 11);
+      assert.match(first.data.text.id, /^[0-9a-f-]{36}$/);
+      const added = await stream.waitFor((event) => event.type === 'text-added' && event.text.id === first.data.text.id);
+      assert.equal(added.text.text, 'key-abc-123');
+
+      const list = await (await fetch(`${base}/api/texts`)).json();
+      assert.equal(list.texts.length, 1);
+      assert.equal(list.texts[0].name, 'Front door key');
+
+      const second = await shareText(base, { name: 'bad\nkey', text: 'second' });
+      assert.equal(second.response.status, 201);
+      assert.equal(second.data.text.name, 'bad key');
+
+      const blank = await shareText(base, { name: 'x', text: '   ' });
+      assert.equal(blank.response.status, 400);
+      assert.equal(blank.data.error, 'TEXT_REQUIRED');
+
+      const long = await shareText(base, { name: 'x', text: 'a'.repeat(65) });
+      assert.equal(long.response.status, 413);
+      assert.equal(long.data.error, 'TEXT_TOO_LONG');
+      assert.match(long.data.message, /64 bytes/);
+
+      const third = await shareText(base, { name: 'x', text: 'third' });
+      assert.equal(third.response.status, 409);
+      assert.equal(third.data.error, 'TEXT_LIMIT');
+
+      const deleted = await fetch(`${base}/api/texts/${first.data.text.id}`, {
+        method: 'DELETE',
+        headers: mutationHeaders(),
+      });
+      assert.equal(deleted.status, 200);
+      const removed = await stream.waitFor((event) => event.type === 'text-removed' && event.id === first.data.text.id);
+      assert.equal(removed.id, first.data.text.id);
+
+      const missing = await fetch(`${base}/api/texts/${first.data.text.id}`, {
+        method: 'DELETE',
+        headers: mutationHeaders(),
+      });
+      assert.equal(missing.status, 404);
+      const after = await (await fetch(`${base}/api/texts`)).json();
+      assert.equal(after.texts.length, 1);
+      assert.equal(after.limits.maxTextBytes, 64);
+      assert.equal(after.limits.maxTexts, 2);
+    } finally {
+      stream.close();
+    }
+  });
+});
+
+test('shared text accepts worst-case JSON escaping at a raised byte limit', async () => {
+  await withServer({ maxTextBytes: 12000 }, async ({ base }) => {
+    const text = '\u0001'.repeat(12000);
+    const shared = await shareText(base, { name: 'control text', text });
+    assert.equal(shared.response.status, 201);
+    assert.equal(shared.data.text.bytes, 12000);
+    const listed = await (await fetch(`${base}/api/texts`)).json();
+    assert.equal(listed.texts[0].text.length, 12000);
   });
 });
 
@@ -527,6 +627,8 @@ test('PNG, TXT, binary and zero-byte files and the PIN survive a restart', async
     assert.equal(png.response.status, 201);
     const bin = await upload(base, 'random.bin', originalBin, { type: 'application/octet-stream' });
     assert.equal(bin.response.status, 201);
+    const shared = await shareText(base, { name: 'Wi-Fi key', text: 'wifi-secret-9' });
+    assert.equal(shared.response.status, 201);
     await hd.close();
 
     hd = await createHouseDropServer(options);
@@ -546,6 +648,23 @@ test('PNG, TXT, binary and zero-byte files and the PIN survive a restart', async
     assert.equal(sha256(binBytes), sha256(originalBin));
     const room = await (await fetch(`${base}/api/room`)).json();
     assert.equal(room.pin, pin);
+    const texts = await (await fetch(`${base}/api/texts`)).json();
+    assert.equal(texts.texts.length, 1);
+    assert.equal(texts.texts[0].name, 'Wi-Fi key');
+    assert.equal(texts.texts[0].text, 'wifi-secret-9');
+    await hd.close();
+
+    hd = await createHouseDropServer({ ...options, maxTextBytes: 5 });
+    started = await hd.start();
+    base = `http://127.0.0.1:${started.port}`;
+    const retained = await (await fetch(`${base}/api/texts`)).json();
+    assert.equal(retained.texts.length, 1);
+    assert.equal(retained.texts[0].text, 'wifi-secret-9');
+    assert.equal(retained.limits.maxTextBytes, 5);
+    const refused = await shareText(base, { name: 'over', text: '123456' });
+    assert.equal(refused.response.status, 413);
+    assert.equal(refused.data.error, 'TEXT_TOO_LONG');
+    assert.match(refused.data.message, /5 bytes/);
   } finally {
     if (hd) await hd.close();
     await fs.rm(dataDir, { recursive: true, force: true });

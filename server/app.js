@@ -21,6 +21,7 @@ import {
   safeCompare,
   sanitizeFilename,
   sanitizeMime,
+  sanitizeTextName,
   verifySession,
 } from './auth.js';
 
@@ -65,6 +66,24 @@ function publicFile(file) {
   };
 }
 
+function formatTextLimit(bytes) {
+  if (bytes >= 1024) {
+    const kb = bytes / 1024;
+    return `${Number.isInteger(kb) ? kb : kb.toFixed(1)} KB`;
+  }
+  return `${bytes} bytes`;
+}
+
+function publicText(note) {
+  return {
+    id: note.id,
+    name: note.name,
+    text: note.text,
+    bytes: note.bytes,
+    createdAt: note.createdAt,
+  };
+}
+
 function getLanAddresses() {
   const addresses = [];
   for (const entries of Object.values(os.networkInterfaces())) {
@@ -91,6 +110,8 @@ export async function createHouseDropServer(overrides = {}) {
     dataDir: config.dataDir,
     maxStorageBytes: config.maxStorageBytes,
     maxFileBytes: config.maxFileBytes,
+    maxTextBytes: config.maxTextBytes,
+    maxTexts: config.maxTexts,
     pin: config.pin,
     sessionSecret: config.sessionSecret,
     undoWindowMs: config.undoWindowMs,
@@ -125,7 +146,7 @@ export async function createHouseDropServer(overrides = {}) {
     next();
   });
 
-  app.use(express.json({ limit: '16kb' }));
+  app.use(express.json({ limit: Math.max(64 * 1024, config.maxTextBytes * 6 + 4096) }));
 
   function authFromRequest(req) {
     if (isHostRequest(req)) return { role: 'host', via: 'loopback' };
@@ -309,7 +330,12 @@ export async function createHouseDropServer(overrides = {}) {
           authenticated: false,
           host: false,
           needsPin: true,
-          limits: { maxFileBytes: storage.maxFileBytes, maxStorageBytes: storage.limitBytes },
+          limits: {
+            maxFileBytes: storage.maxFileBytes,
+            maxStorageBytes: storage.limitBytes,
+            maxTextBytes: store.maxTextBytes,
+            maxTexts: store.maxTexts,
+          },
         });
       }
       const payload = {
@@ -318,7 +344,12 @@ export async function createHouseDropServer(overrides = {}) {
         needsPin: false,
         storage,
         online: sseClients.size,
-        limits: { maxFileBytes: storage.maxFileBytes, maxStorageBytes: storage.limitBytes },
+        limits: {
+          maxFileBytes: storage.maxFileBytes,
+          maxStorageBytes: storage.limitBytes,
+          maxTextBytes: store.maxTextBytes,
+          maxTexts: store.maxTexts,
+        },
       };
       if (isHost) {
         const port = getPort();
@@ -338,6 +369,58 @@ export async function createHouseDropServer(overrides = {}) {
       }
       res.json(payload);
     } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/texts', requireAuth, (req, res) => {
+    res.json({
+      texts: store.listTexts().map(publicText),
+      limits: { maxTextBytes: store.maxTextBytes, maxTexts: store.maxTexts },
+    });
+  });
+
+  app.post('/api/texts', requireAuth, async (req, res, next) => {
+    try {
+      const rawText = req.body?.text;
+      if (typeof rawText !== 'string' || !rawText.trim()) {
+        return sendError(res, 400, 'TEXT_REQUIRED', 'Write or paste some text to share.');
+      }
+      const bytes = Buffer.byteLength(rawText, 'utf8');
+      if (bytes > store.maxTextBytes) {
+        return sendError(res, 413, 'TEXT_TOO_LONG', `That text is over the ${formatTextLimit(store.maxTextBytes)} limit.`);
+      }
+      const name = sanitizeTextName(req.body?.name);
+      const note = await store.addText({
+        id: crypto.randomUUID(),
+        name,
+        text: rawText,
+        createdAt: new Date().toISOString(),
+      });
+      const payload = publicText(note);
+      broadcast({ type: 'text-added', text: payload });
+      res.status(201).json({ text: payload, limits: { maxTextBytes: store.maxTextBytes, maxTexts: store.maxTexts } });
+    } catch (error) {
+      if (error instanceof RoomError) {
+        const status = error.code === 'TEXT_TOO_LONG' ? 413 : error.code === 'TEXT_LIMIT' ? 409 : 400;
+        return sendError(res, status, error.code, error.message);
+      }
+      next(error);
+    }
+  });
+
+  app.delete('/api/texts/:id', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const note = store.getText(id);
+      if (!note) return sendError(res, 404, 'NOT_FOUND', 'That text is already gone.');
+      await store.removeText(id);
+      broadcast({ type: 'text-removed', id, name: note.name });
+      res.json({ ok: true });
+    } catch (error) {
+      if (error instanceof RoomError) {
+        return sendError(res, error.code === 'NOT_FOUND' ? 404 : 400, error.code, error.message);
+      }
       next(error);
     }
   });

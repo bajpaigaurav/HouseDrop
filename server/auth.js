@@ -95,6 +95,15 @@ export function sanitizeFilename(input) {
   return name;
 }
 
+export function sanitizeTextName(input) {
+  const name = typeof input === 'string' ? input : '';
+  const cleaned = name
+    .replace(/[\u0000-\u001f\u007f<>:"|?*\\/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 80) : 'Shared text';
+}
+
 export function sanitizeMime(input) {
   const raw = typeof input === 'string' ? input.split(';')[0].trim().toLowerCase() : '';
   if (/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(raw)) return raw;

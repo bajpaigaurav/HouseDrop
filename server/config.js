@@ -37,6 +37,8 @@ export function readConfig(overrides = {}) {
   const uploadLimit = overrides.uploadLimit ?? positiveInt(env.UPLOAD_LIMIT ?? 30, 'UPLOAD_LIMIT');
   const uploadWindowMs = overrides.uploadWindowMs ?? 60 * 1000;
   const undoWindowMs = overrides.undoWindowMs ?? 8000;
+  const maxTextBytes = overrides.maxTextBytes ?? positiveInt(env.MAX_TEXT_BYTES ?? 8192, 'MAX_TEXT_BYTES');
+  const maxTexts = overrides.maxTexts ?? positiveInt(env.MAX_TEXTS ?? 100, 'MAX_TEXTS');
   const previewTextBytes = overrides.previewTextBytes ?? 128 * 1024;
   const requestTimeoutMs = overrides.requestTimeoutMs ?? 30 * 60 * 1000;
   return {
@@ -53,6 +55,8 @@ export function readConfig(overrides = {}) {
     uploadLimit,
     uploadWindowMs,
     undoWindowMs,
+    maxTextBytes,
+    maxTexts,
     previewTextBytes,
     requestTimeoutMs,
     loginLimit: overrides.loginLimit ?? 10,

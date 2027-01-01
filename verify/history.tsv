@@ -27,3 +27,8 @@ ts	id	event	commit	hash	note	result
 2026-12-31T20:11:59Z	waived-src-icons-jsx	waive	b0996da		Static SVG icon set; no behavior to state.	waived
 2026-12-31T20:11:59Z	waived-src-main-jsx	waive	b0996da		React mount entrypoint; no state to model.	waived
 2026-12-31T20:11:59Z	waived-src-util-js	waive	b0996da		Byte and time formatting helpers; covered by UI shots and server tests.	waived
+2027-01-01T02:49:14Z	session-token-validity	run	6083fa8	d9cede686085d6cb	exit 0, 0.1 s	holds
+2027-01-01T02:49:14Z	session-token-validity	sync	6083fa8	d9cede686085d6cb	Added sanitizeTextName; session token signing/verification code is unchanged.	holds
+2027-01-01T02:49:14Z	waived-src-textshare-jsx	waive	6083fa8		Presentational text composer and card; server enforces text limits and authentication; verified by test/server.test.mjs, browser proof, and 100x shots text-share.	waived
+2027-01-01T02:49:14Z	waived-src-clipboard-js	waive	6083fa8		Browser clipboard fallback with DOM side effects; verified by the browser copy proof in the text-share evidence.	waived
+2027-01-01T02:56:36Z	waived-src-styles-css	waive	6083fa8		Styles for the text composer and text cards; no state logic, verified by 100x shots text-share (0 broken, 0 weak).	waived

@@ -15,7 +15,7 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class RoomStore {
-  constructor({ dataDir, maxStorageBytes, maxFileBytes, pin = null, sessionSecret = null, undoWindowMs = 8000 }) {
+  constructor({ dataDir, maxStorageBytes, maxFileBytes, maxTextBytes = 8192, maxTexts = 100, pin = null, sessionSecret = null, undoWindowMs = 8000 }) {
     this.dataDir = dataDir;
     this.filesDir = path.join(dataDir, 'files');
     this.tmpDir = path.join(dataDir, 'tmp');
@@ -24,6 +24,9 @@ export class RoomStore {
     this.settingsPath = path.join(dataDir, 'settings.json');
     this.maxStorageBytes = maxStorageBytes;
     this.maxFileBytes = maxFileBytes;
+    this.maxTextBytes = maxTextBytes;
+    this.maxTexts = maxTexts;
+    this.texts = [];
     this.pinOverride = pin;
     this.secretOverride = sessionSecret;
     this.undoWindowMs = undoWindowMs;
@@ -131,6 +134,24 @@ export class RoomStore {
         });
       }
     }
+    const texts = [];
+    if (!corrupt && parsed && Array.isArray(parsed.texts)) {
+      const seenTexts = new Set();
+      for (const note of parsed.texts) {
+        if (!note || typeof note.id !== 'string' || !UUID_RE.test(note.id) || seenTexts.has(note.id)) continue;
+        if (typeof note.text !== 'string' || !note.text.trim()) continue;
+        const bytes = Buffer.byteLength(note.text, 'utf8');
+        seenTexts.add(note.id);
+        texts.push({
+          id: note.id,
+          name: typeof note.name === 'string' && note.name.trim() ? note.name : 'Shared text',
+          text: note.text,
+          bytes,
+          createdAt: typeof note.createdAt === 'string' ? note.createdAt : new Date().toISOString(),
+        });
+      }
+    }
+    this.texts = texts;
     const used = files.reduce((sum, file) => sum + file.size, 0);
     const effectiveLimit = this.maxStorageBytes;
     this.room = { ...createRoom(effectiveLimit), files };
@@ -237,6 +258,49 @@ export class RoomStore {
     return entry.file;
   }
 
+  async addText({ id, name, text, createdAt }) {
+    if (this.texts.length >= this.maxTexts) {
+      throw new RoomError('TEXT_LIMIT', `The text board is full (${this.maxTexts} notes). Delete one to share another.`);
+    }
+    const bytes = Buffer.byteLength(text, 'utf8');
+    if (bytes > this.maxTextBytes) {
+      throw new RoomError('TEXT_TOO_LONG', 'That text is over the size limit.');
+    }
+    const note = { id, name, text, bytes, createdAt };
+    const previous = this.texts;
+    this.texts = [...this.texts, note];
+    try {
+      await this.persist();
+    } catch (error) {
+      this.texts = previous;
+      throw error;
+    }
+    return note;
+  }
+
+  async removeText(id) {
+    const note = this.getText(id);
+    if (!note) throw new RoomError('NOT_FOUND', 'That text is already gone.');
+    const previous = this.texts;
+    this.texts = this.texts.filter((item) => item.id !== id);
+    try {
+      await this.persist();
+    } catch (error) {
+      this.texts = previous;
+      throw error;
+    }
+    return note;
+  }
+
+  getText(id) {
+    if (typeof id !== 'string' || !UUID_RE.test(id)) return null;
+    return this.texts.find((note) => note.id === id) || null;
+  }
+
+  listTexts() {
+    return [...this.texts].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+
   close() {
     for (const entry of this.trash.values()) clearTimeout(entry.timer);
     this.trash.clear();
@@ -275,7 +339,7 @@ export class RoomStore {
   }
 
   async persist() {
-    const snapshot = `${JSON.stringify({ version: 1, files: this.room.files }, null, 2)}\n`;
+    const snapshot = `${JSON.stringify({ version: 1, files: this.room.files, texts: this.texts }, null, 2)}\n`;
     const write = async () => {
       const tmp = `${this.statePath}.${process.pid}.${Date.now()}.tmp`;
       await fs.writeFile(tmp, snapshot, { mode: 0o600 });
