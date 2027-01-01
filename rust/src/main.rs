@@ -4,11 +4,12 @@ mod config;
 mod store;
 
 use app::{build_router, lan_addresses, lan_urls, spawn_sweeper, AppState};
+use axum_server::tls_rustls::RustlsConfig;
 use config::{Config, VERSION};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Arc;
+use std::time::Duration;
 use store::Store;
-use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 
 fn load_dotenv() {
@@ -48,20 +49,18 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-async fn bind_listeners(cfg: &Config) -> Result<(Vec<TcpListener>, u16), String> {
+fn bind_listeners(cfg: &Config) -> Result<(Vec<TcpListener>, u16), String> {
     let host = cfg.host.as_str();
     let mut listeners = Vec::new();
     let mut port = cfg.port;
     if host == "0.0.0.0" || host == "auto" {
         let loopback = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .await
             .map_err(|error| format!("Could not bind 127.0.0.1:{port}: {error}"))?;
         port = loopback.local_addr().map_err(|error| error.to_string())?.port();
         listeners.push(loopback);
         for address in lan_addresses() {
             let Ok(ip) = address.parse::<IpAddr>() else { continue };
             let listener = TcpListener::bind((ip, port))
-                .await
                 .map_err(|error| format!("Could not bind {address}:{port}: {error}"))?;
             listeners.push(listener);
         }
@@ -70,7 +69,6 @@ async fn bind_listeners(cfg: &Config) -> Result<(Vec<TcpListener>, u16), String>
             .parse::<IpAddr>()
             .map_err(|_| format!("HOST must be an IP address or 0.0.0.0: {host}"))?;
         let listener = TcpListener::bind((ip, port))
-            .await
             .map_err(|error| format!("Could not bind {host}:{port}: {error}"))?;
         port = listener.local_addr().map_err(|error| error.to_string())?.port();
         listeners.push(listener);
@@ -82,8 +80,17 @@ async fn bind_listeners(cfg: &Config) -> Result<(Vec<TcpListener>, u16), String>
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     load_dotenv();
     let cfg = Arc::new(Config::load().map_err(|error| -> Box<dyn std::error::Error> { error.into() })?);
+    let tls_config = match (&cfg.tls_cert, &cfg.tls_key) {
+        (Some(cert), Some(key)) => Some(
+            RustlsConfig::from_pem_file(cert, key)
+                .await
+                .map_err(|error| -> Box<dyn std::error::Error> {
+                    format!("Could not load TLS certificate and key: {error}").into()
+                })?,
+        ),
+        _ => None,
+    };
     let (listeners, port) = bind_listeners(&cfg)
-        .await
         .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
     let store = Arc::new(Store::new(&cfg).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?);
     let now = chrono::Utc::now().timestamp_millis();
@@ -94,15 +101,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = build_router(state.clone());
     spawn_sweeper(state.clone());
 
+    let tls = cfg.tls_enabled();
+    let scheme = if tls { "https" } else { "http" };
     let settings = store.settings_snapshot();
-    let urls = lan_urls(port);
+    let urls = lan_urls(port, tls);
     let pin = store.pin();
     let join = urls
         .first()
         .cloned()
-        .unwrap_or_else(|| format!("http://127.0.0.1:{port}"));
+        .unwrap_or_else(|| format!("{scheme}://127.0.0.1:{port}"));
     println!("HouseDrop {VERSION} is on the house Wi-Fi.");
-    println!("  Local:   http://127.0.0.1:{port}");
+    println!("  Local:   {scheme}://127.0.0.1:{port}");
     if urls.is_empty() {
         println!("  Wi-Fi:   no LAN address found (host is loopback only)");
     } else {
@@ -128,22 +137,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut handles: Vec<axum_server::Handle<SocketAddr>> = Vec::new();
     let mut tasks = JoinSet::new();
     for listener in listeners {
         let service = router.clone().into_make_service_with_connect_info::<SocketAddr>();
-        let mut shutdown = shutdown_rx.clone();
-        tasks.spawn(async move {
-            axum::serve(listener, service)
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown.changed().await;
-                })
-                .await
-        });
+        let handle = axum_server::Handle::new();
+        handles.push(handle.clone());
+        if let Some(tls) = tls_config.clone() {
+            tasks.spawn(async move {
+                let server = axum_server::from_tcp_rustls(listener, tls)?;
+                server.handle(handle).serve(service).await
+            });
+        } else {
+            tasks.spawn(async move {
+                let server = axum_server::from_tcp(listener)?;
+                server.handle(handle).serve(service).await
+            });
+        }
     }
 
     let _ = tokio::signal::ctrl_c().await;
-    let _ = shutdown_tx.send(true);
-    while let Some(_result) = tasks.join_next().await {}
+    for handle in &handles {
+        handle.graceful_shutdown(Some(Duration::from_secs(2)));
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(4), async {
+        while tasks.join_next().await.is_some() {}
+    })
+    .await;
     Ok(())
 }

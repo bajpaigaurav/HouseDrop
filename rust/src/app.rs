@@ -58,6 +58,7 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub store: Arc<Store>,
     pub port: u16,
+    pub tls: bool,
     pub tx: broadcast::Sender<String>,
     pub close_tx: broadcast::Sender<()>,
     pub presence: Arc<Mutex<HashMap<u64, PresenceDevice>>>,
@@ -72,10 +73,12 @@ impl AppState {
     pub fn new(cfg: Arc<Config>, store: Arc<Store>, port: u16) -> Self {
         let (tx, _) = broadcast::channel(256);
         let (close_tx, _) = broadcast::channel(16);
+        let tls = cfg.tls_enabled();
         Self {
             cfg,
             store,
             port,
+            tls,
             tx,
             close_tx,
             presence: Arc::new(Mutex::new(HashMap::new())),
@@ -425,13 +428,18 @@ pub fn lan_addresses() -> Vec<String> {
     addresses.into_iter().collect()
 }
 
-pub fn lan_urls(port: u16) -> Vec<String> {
-    lan_addresses().into_iter().map(|address| format!("http://{address}:{port}")).collect()
+fn scheme(tls: bool) -> &'static str {
+    if tls { "https" } else { "http" }
 }
 
-fn join_details(port: u16, pin: &str) -> (Vec<String>, String, String, String) {
-    let urls = lan_urls(port);
-    let base = urls.first().cloned().unwrap_or_else(|| format!("http://127.0.0.1:{port}"));
+pub fn lan_urls(port: u16, tls: bool) -> Vec<String> {
+    let scheme = scheme(tls);
+    lan_addresses().into_iter().map(|address| format!("{scheme}://{address}:{port}")).collect()
+}
+
+fn join_details(port: u16, pin: &str, tls: bool) -> (Vec<String>, String, String, String) {
+    let urls = lan_urls(port, tls);
+    let base = urls.first().cloned().unwrap_or_else(|| format!("{}://127.0.0.1:{port}", scheme(tls)));
     let join_url = format!("{base}/#pin={}", percent_encode_component(pin));
     let qr_data_url = qr_data_url(&join_url);
     (urls, join_url, qr_data_url, base)
@@ -751,7 +759,7 @@ async fn session_login(State(state): State<AppState>, ConnectInfo(addr): Connect
     clear_login_limit(&state, &ip);
     let device = body.get("device").and_then(Value::as_str).unwrap_or("");
     let token = create_session(&state.store.secret(), state.cfg.session_ttl_ms as i64, Some(device), None);
-    let secure = request_is_https(&headers);
+    let secure = state.tls || request_is_https(&headers);
     let cookie = cookie_header(&token, (state.cfg.session_ttl_ms / 1000) as i64, secure);
     let mut response = json_response(StatusCode::OK, json!({"ok": true, "deviceLabel": sanitize_device_name(device)}));
     if let Ok(value) = HeaderValue::from_str(&cookie) {
@@ -760,8 +768,8 @@ async fn session_login(State(state): State<AppState>, ConnectInfo(addr): Connect
     Ok(response)
 }
 
-async fn session_logout(headers: HeaderMap) -> Response {
-    let secure = request_is_https(&headers);
+async fn session_logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let secure = state.tls || request_is_https(&headers);
     let mut response = json_response(StatusCode::OK, json!({"ok": true}));
     if let Ok(value) = HeaderValue::from_str(&cookie_header("", 0, secure)) {
         response.headers_mut().insert(header::SET_COOKIE, value);
@@ -800,7 +808,7 @@ async fn room_info(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo
         "settings": settings_value,
     });
     if auth.host {
-        let (urls, join_url, qr, _) = join_details(state.port, &state.store.pin());
+        let (urls, join_url, qr, _) = join_details(state.port, &state.store.pin(), state.tls);
         payload["pin"] = json!(state.store.pin());
         payload["lanUrls"] = json!(urls);
         payload["joinUrl"] = json!(join_url);
@@ -1080,7 +1088,7 @@ async fn rotate_pin(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
     guard_mutation(&headers)?;
     let pin = state.store.rotate_pin()?;
     let _ = state.close_tx.send(());
-    let (urls, join_url, qr, _) = join_details(state.port, &pin);
+    let (urls, join_url, qr, _) = join_details(state.port, &pin, state.tls);
     Ok(json_response(StatusCode::OK, json!({
         "pin": pin,
         "lanUrls": urls,

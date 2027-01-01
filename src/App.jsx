@@ -175,10 +175,12 @@ function JoinGate({ pin, setPin, device, setDevice, error, busy, onSubmit }) {
             </p>
           </>
         )}
-        <p className="fine-print connection-note">
-          <IconAlert width="16" height="16" />
-          HouseDrop uses plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use a local TLS proxy on untrusted networks.
-        </p>
+        {window.location.protocol === 'http:' ? (
+          <p className="fine-print connection-note">
+            <IconAlert width="16" height="16" />
+            HouseDrop is serving plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use HTTPS or a local TLS proxy on untrusted networks.
+          </p>
+        ) : null}
       </div>
     </section>
   );
@@ -234,7 +236,9 @@ function InviteCard({ room, copyButton, onRotate, rotating }) {
         <p className="invite-note">No Wi-Fi address found. Join this machine with localhost, or open the server on a network address.</p>
       ) : null}
       <p className="invite-note">Anyone with this PIN can delete files. Share it with the house, not with guests on the network.</p>
-      <p className="invite-note connection-note">HouseDrop uses plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use a local TLS proxy on untrusted networks.</p>
+      {window.location.protocol === 'http:' ? (
+        <p className="invite-note connection-note">HouseDrop is serving plain HTTP on this Wi-Fi. Sessions travel unencrypted. Use HTTPS or a local TLS proxy on untrusted networks.</p>
+      ) : null}
     </aside>
   );
 }

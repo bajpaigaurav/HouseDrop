@@ -25,6 +25,8 @@ pub struct Config {
     pub login_window_ms: u64,
     pub pin: Option<String>,
     pub session_secret: Option<String>,
+    pub tls_cert: Option<PathBuf>,
+    pub tls_key: Option<PathBuf>,
 }
 
 impl Config {
@@ -55,6 +57,33 @@ impl Config {
                 return Err("SESSION_SECRET must be at least 32 characters.".into());
             }
         }
+        let cert_env = env::var("TLS_CERT").ok().filter(|value| !value.is_empty());
+        let key_env = env::var("TLS_KEY").ok().filter(|value| !value.is_empty());
+        let (tls_cert, tls_key) = match (cert_env, key_env) {
+            (Some(cert), Some(key)) => (Some(PathBuf::from(cert)), Some(PathBuf::from(key))),
+            (Some(_), None) | (None, Some(_)) => {
+                return Err("TLS_CERT and TLS_KEY must be set together.".into());
+            }
+            (None, None) => {
+                let cert = data_dir.join("certs/server.crt");
+                let key = data_dir.join("certs/server.key");
+                if cert.is_file() && key.is_file() {
+                    (Some(cert), Some(key))
+                } else {
+                    (None, None)
+                }
+            }
+        };
+        if let Some(cert) = &tls_cert {
+            if !cert.is_file() {
+                return Err(format!("TLS certificate not found: {}", cert.display()));
+            }
+        }
+        if let Some(key) = &tls_key {
+            if !key.is_file() {
+                return Err(format!("TLS key not found: {}", key.display()));
+            }
+        }
         Ok(Self {
             port,
             host,
@@ -75,7 +104,13 @@ impl Config {
             login_window_ms: 10 * 60_000,
             pin,
             session_secret,
+            tls_cert,
+            tls_key,
         })
+    }
+
+    pub fn tls_enabled(&self) -> bool {
+        self.tls_cert.is_some() && self.tls_key.is_some()
     }
 
     pub fn auto_delete_ms(&self) -> Option<u64> {
