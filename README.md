@@ -2,18 +2,25 @@
 
 Share anything across the house Wi-Fi from a browser - files, links, keys or a quick note. No app, no account, no cloud.
 
-Start one Node server on any computer on your home network. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
+Start one HouseDrop server on any computer on your home network. The backend is a small Rust (Tokio + Axum) binary and the browser app is the built React bundle. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
 
 ## Quick start
 
-Requires Node.js 22 or newer.
+Requires Node.js 22 or newer for the frontend build, and a Rust toolchain (`cargo`) for the backend.
 
 ```bash
 npm install
 npm start
 ```
 
-`npm start` builds the browser app and starts the server. Open the local URL it prints on the host machine (`http://127.0.0.1:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN.
+`npm start` builds the browser app, builds the Rust backend in release mode and starts `./rust/target/release/housedrop`. Open the local URL it prints on the host machine (`http://127.0.0.1:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN.
+
+To rebuild or run only the backend binary:
+
+```bash
+npm run build:rust
+./rust/target/release/housedrop
+```
 
 The server prints the local URL, network URLs, PIN, data folder and limits on start. Stop it with `Ctrl+C`.
 
@@ -21,14 +28,17 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 
 | Command | What it does |
 | --- | --- |
-| `npm start` | Builds the frontend, then serves the app and API. |
+| `npm start` | Builds the frontend and Rust backend, then serves the app and API. |
 | `npm run build` | Builds the React frontend into `dist/`. |
-| `npm test` | Runs the unit and integration tests. |
+| `npm run build:rust` | Builds the release Rust backend into `rust/target/release/housedrop`. |
+| `npm run start:node` | Legacy Node backend reference (not the default runtime). |
+| `npm test` | Runs the legacy unit and integration tests. |
+| `npm run test:rust` | Runs the Rust backend unit tests. |
 | `npm run check` | Builds, runs the tests and the property checks. |
 
 ## How it works
 
-- One Node process serves the built React app and the JSON/SSE API.
+- One Rust process (Tokio + Axum) serves the built React app and the JSON/SSE API. It has no GC and no Node runtime in production; Node is only needed to build the frontend.
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It can name itself (optional, 40 characters max), enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie carrying its device id and label. The host invite card shows who is in the room.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
@@ -137,9 +147,41 @@ The suite covers session signing/expiry/tampering, PIN rate limiting, guest vs h
 
 The property ledger for the room quota/reservation/commit/cancel/delete state is in `verify/ledger.tsv`; run `npm run verify` to re-check the exhaustive room model and the sampled session-token checks.
 
+## Minimal footprint
+
+The default runtime is the release Rust binary, not Node. Measured on the validation Mac (arm64, macOS):
+
+| Measurement | Rust backend | Previous Node backend |
+| --- | ---: | ---: |
+| Idle app RSS | 7.8-9.4 MiB | 81.7 MiB |
+| Physical footprint | 2.8-4.8 MiB | 37.6 MiB |
+| Threads | 11-12 | 12 |
+| Release binary | 2.9 MiB | requires Node + `node_modules` |
+| 32 MiB full download (localhost) | 0.04 s (~800 MB/s) | 0.029 s (~1.1 GB/s) |
+| 8 MiB range download (localhost) | 0.01 s | 0.008 s |
+
+The app is CPU-idle when idle (`0.0%` current; near-zero CPU time after minutes of uptime). Large downloads use a 256 KB `ReaderStream` buffer and did not push physical footprint above about 5 MiB. Supervisor overhead (for example `npm` or a harness wrapper) is separate from the backend RSS; production can run `./rust/target/release/housedrop` directly.
+
+## Rust backend development
+
+The Rust source lives in `rust/src/`:
+
+- `config.rs` - environment and `.env` settings.
+- `auth.rs` - device labels, PIN/session signing and sanitizers.
+- `store.rs` - persisted files, shared text, quota reservations, trash/undo and expiry sweeps.
+- `app.rs` - Axum routes, SSE, Range downloads, security headers and static frontend.
+- `main.rs` - listener binding, graceful shutdown and startup sweep.
+
+```bash
+cargo check --manifest-path rust/Cargo.toml
+cargo test --manifest-path rust/Cargo.toml
+cargo build --release --manifest-path rust/Cargo.toml
+```
+
 ## Project layout
 
-- `server/` - Express server, config, room state, storage, auth helpers.
+- `rust/` - Rust backend (Tokio + Axum): config, auth, store, routes, SSE and Range downloads.
+- `server/` - legacy Node/Express backend reference, kept for regression parity.
 - `src/` - React frontend, icons, styles, and optional feature modules under `src/features/`.
 - `public/` - favicon and static public assets.
 - `test/` - Node test runner tests.

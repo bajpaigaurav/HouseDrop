@@ -9,11 +9,14 @@
   },
   "scripts": {
     "build": "vite build",
-    "prestart": "npm run build",
-    "start": "node server/index.js",
+    "build:rust": "cargo build --release --manifest-path rust/Cargo.toml",
+    "prestart": "npm run build && npm run build:rust",
+    "start": "./rust/target/release/housedrop",
+    "start:node": "node server/index.js",
     "test": "node --test",
+    "test:rust": "cargo test --manifest-path rust/Cargo.toml",
     "verify": "node verify/check.mjs && node verify/session-check.mjs",
-    "check": "npm run build && node --test && npm run verify"
+    "check": "npm run build && npm run test && npm run verify"
   },
   "dependencies": {
     "express": "^5.3.0",
