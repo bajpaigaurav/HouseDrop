@@ -514,8 +514,8 @@ a {
 }
 
 .manifest-list {
-  max-height: 222px;
-  overflow: auto;
+  height: 228px;
+  overflow-y: auto;
   scrollbar-width: thin;
 }
 

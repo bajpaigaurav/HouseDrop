@@ -10,8 +10,8 @@
   const samples = [
     { tile: 'JPG', name: 'weekend-plan.jpg', meta: 'Phone · 2.8 MB' },
     { tile: 'KEY', name: 'front-door-code', meta: 'Guest note · 24 B' },
-    { tile: 'PDF', name: 'school-calendar.pdf', meta: 'Laptop · 680 kB' },
     { tile: 'VID', name: 'garden-tour.mp4', meta: 'Phone · 18 MB' },
+    { tile: 'PDF', name: 'taxi-receipt.pdf', meta: 'Laptop · 180 kB' },
   ];
   let sampleCursor = 0;
   let sending = false;
@@ -26,6 +26,10 @@
   }
 
   function appendSample() {
+    if (sampleCursor >= samples.length) {
+      manifest.querySelectorAll('[data-sample]').forEach((item) => item.remove());
+      sampleCursor = 0;
+    }
     const sample = samples[sampleCursor];
     const row = document.createElement('li');
     row.className = 'manifest-row is-new';
@@ -51,13 +55,6 @@
     updateCount();
 
     sampleCursor += 1;
-    if (sampleCursor >= samples.length) {
-      window.setTimeout(() => {
-        manifest.querySelectorAll('[data-sample]').forEach((item) => item.remove());
-        sampleCursor = 0;
-        updateCount();
-      }, 2400);
-    }
   }
 
   function sendSample() {
@@ -107,9 +104,10 @@
   const copyButton = document.querySelector('[data-copy-command]');
   const command = document.getElementById('quickstart-command');
   if (copyButton && command) {
+    const originalCopyLabel = copyButton.textContent;
+    let copyResetTimer = null;
     copyButton.addEventListener('click', async () => {
       const text = command.textContent.trim();
-      const original = copyButton.textContent;
       try {
         if (navigator.clipboard && window.isSecureContext) {
           await navigator.clipboard.writeText(text);
@@ -128,8 +126,10 @@
       } catch {
         copyButton.textContent = 'Select & copy';
       }
-      window.setTimeout(() => {
-        copyButton.textContent = original;
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = window.setTimeout(() => {
+        copyButton.textContent = originalCopyLabel;
+        copyResetTimer = null;
       }, 1800);
     });
   }
