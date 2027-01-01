@@ -1,0 +1,7 @@
+Asset: housedrop-room.png
+Source: live HouseDrop app built from the Parcel Room UI at commit 92756d7 (after final UI polish).
+Capture: 100x shots parcel-final4, desktop-1440x900-1x / board state.
+Dimensions: 1440x900 PNG.
+Capture path in repo: .100x/shots/parcel-final4/desktop-1440x900-1x__board.png
+Retouching: none; the screenshot is shown as captured.
+Content: sample validation room with sample files and notes.

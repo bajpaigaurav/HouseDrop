@@ -1,0 +1,153 @@
+(() => {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const room = document.querySelector('.hero-room');
+  const button = document.querySelector('[data-handoff]');
+  const status = document.querySelector('[data-handoff-status]');
+  const manifest = document.querySelector('[data-manifest]');
+  const count = document.querySelector('[data-board-count]');
+
+  const samples = [
+    { tile: 'JPG', name: 'weekend-plan.jpg', meta: 'Phone · 2.8 MB' },
+    { tile: 'KEY', name: 'front-door-code', meta: 'Guest note · 24 B' },
+    { tile: 'PDF', name: 'school-calendar.pdf', meta: 'Laptop · 680 kB' },
+    { tile: 'VID', name: 'garden-tour.mp4', meta: 'Phone · 18 MB' },
+  ];
+  let sampleCursor = 0;
+  let sending = false;
+  let autoSent = false;
+
+  function pluralDrops(total) {
+    return `${total} ${total === 1 ? 'drop' : 'drops'}`;
+  }
+
+  function updateCount() {
+    if (count && manifest) count.textContent = pluralDrops(manifest.children.length);
+  }
+
+  function appendSample() {
+    const sample = samples[sampleCursor];
+    const row = document.createElement('li');
+    row.className = 'manifest-row is-new';
+    row.dataset.sample = 'true';
+
+    const tile = document.createElement('span');
+    tile.className = 'row-tile';
+    tile.textContent = sample.tile;
+
+    const body = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = sample.name;
+    const meta = document.createElement('span');
+    meta.textContent = sample.meta;
+    body.append(name, meta);
+
+    const tag = document.createElement('span');
+    tag.className = 'row-tag';
+    tag.textContent = 'New';
+
+    row.append(tile, body, tag);
+    manifest.append(row);
+    updateCount();
+
+    sampleCursor += 1;
+    if (sampleCursor >= samples.length) {
+      window.setTimeout(() => {
+        manifest.querySelectorAll('[data-sample]').forEach((item) => item.remove());
+        sampleCursor = 0;
+        updateCount();
+      }, 2400);
+    }
+  }
+
+  function sendSample() {
+    if (!room || !button || !manifest || sending) return;
+    sending = true;
+    autoSent = true;
+    button.disabled = true;
+    if (status) status.textContent = 'Dropping from your phone…';
+
+    if (reduceMotion) {
+      appendSample();
+      if (status) status.textContent = `${samples[sampleCursor - 1].name} landed on the host.`;
+      button.textContent = 'Send another →';
+      button.disabled = false;
+      sending = false;
+      return;
+    }
+
+    room.classList.add('is-sending');
+    window.setTimeout(() => {
+      appendSample();
+      room.classList.remove('is-sending');
+      if (status) status.textContent = `${samples[sampleCursor - 1].name} landed on the host.`;
+      button.textContent = 'Send another →';
+      button.disabled = false;
+      sending = false;
+    }, 820);
+  }
+
+  if (button && room && manifest) {
+    button.addEventListener('click', sendSample);
+
+    if (!reduceMotion && 'IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && !autoSent) {
+            autoSent = true;
+            window.setTimeout(sendSample, 260);
+            observer.disconnect();
+          }
+        });
+      }, { threshold: 0.35 });
+      observer.observe(room);
+    }
+  }
+
+  const copyButton = document.querySelector('[data-copy-command]');
+  const command = document.getElementById('quickstart-command');
+  if (copyButton && command) {
+    copyButton.addEventListener('click', async () => {
+      const text = command.textContent.trim();
+      const original = copyButton.textContent;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const area = document.createElement('textarea');
+          area.value = text;
+          area.setAttribute('readonly', '');
+          area.style.position = 'fixed';
+          area.style.top = '-9999px';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+        }
+        copyButton.textContent = 'Copied';
+      } catch {
+        copyButton.textContent = 'Select & copy';
+      }
+      window.setTimeout(() => {
+        copyButton.textContent = original;
+      }, 1800);
+    });
+  }
+
+  const footprint = document.querySelector('.section-footprint');
+  if (footprint) {
+    if (reduceMotion || !('IntersectionObserver' in window)) {
+      footprint.classList.add('is-visible');
+    } else {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            footprint.classList.add('is-visible');
+            observer.disconnect();
+          }
+        });
+      }, { threshold: 0.2 });
+      observer.observe(footprint);
+    }
+  }
+})();
