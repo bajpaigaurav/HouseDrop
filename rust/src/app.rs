@@ -146,6 +146,14 @@ fn json_response(status: StatusCode, value: Value) -> Response {
     response
 }
 
+fn redirect_to_app() -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SEE_OTHER;
+    response.headers_mut().insert(header::LOCATION, HeaderValue::from_static("/"));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_millis() as u64).unwrap_or(0)
 }
@@ -945,7 +953,9 @@ async fn restore_file(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 }
 
 async fn download_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, AxumPath(id): AxumPath<String>, req: Request) -> Result<Response, ApiError> {
-    require_auth(&state, req.headers(), addr.ip())?;
+    if auth_from_headers(&state, req.headers(), addr.ip()).is_none() {
+        return Ok(redirect_to_app());
+    }
     let file = state.store.get_file(&id).ok_or_else(map_not_found)?;
     let path = state.store.file_path(&file.id).ok_or_else(map_not_found)?;
     let metadata = tokio::fs::metadata(&path).await.map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "That file is missing from the board."))?;

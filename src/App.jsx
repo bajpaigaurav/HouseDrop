@@ -335,7 +335,7 @@ function FileCard({ file, onPreview, onDelete, previewsEnabled, isNew }) {
               <IconEye width="19" height="19" />
             </button>
           ) : null}
-          <a className="icon-button" href={file.downloadUrl} download aria-label={`Download ${file.name}`} title="Download">
+          <a className="icon-button" href={file.downloadUrl} aria-label={`Download ${file.name}`} title="Download">
             <IconDownload width="19" height="19" />
           </a>
           <button type="button" className="icon-button danger" onClick={() => onDelete(file)} aria-label={`Delete ${file.name}`} title="Delete">

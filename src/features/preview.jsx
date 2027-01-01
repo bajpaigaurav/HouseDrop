@@ -82,7 +82,7 @@ export function PreviewDialog({ file, onClose, onDelete }) {
             ) : null}
           </div>
           <div className="modal-actions">
-            <a className="btn btn-primary" href={file.downloadUrl} download>
+            <a className="btn btn-primary" href={file.downloadUrl}>
               <IconDownload width="19" height="19" />
               Download
             </a>

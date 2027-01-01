@@ -99,7 +99,7 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 - **Upload safety.** Uploads are streamed directly to a temp file, capped per file and in total, and committed with an atomic rename. Failed, aborted or over-limit uploads release their reservation and leave no partial file. File names are sanitized and stripped of paths; bytes are stored under random UUIDs. No user name is ever joined into a filesystem path.
 - **Upload throttling.** Upload attempts are rate-limited per client IP (`UPLOAD_LIMIT` per minute) so one device cannot exhaust the room in a burst. The board shows a clear full state and refuses new files until space is freed.
 - **Text throttling.** Text shares use the same per-client rate limit (`TOO_MANY_SHARES`, `429` with `Retry-After`).
-- **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404. Range requests only read stored file bytes, reject multipart or invalid ranges with `416`, and never expose paths.
+- **Download safety.** Every download is sent as `Content-Type: application/octet-stream` with `Content-Disposition: attachment` and an RFC 5987 UTF-8 filename. Missing or malformed IDs return 404. Range requests only read stored file bytes, reject multipart or invalid ranges with `416`, and never expose paths. An unauthenticated browser download redirects to `/` so a stale session returns to the join screen instead of downloading a JSON error.
 - **Preview safety.** Only raster images and text-like files get inline previews. HTML, SVG, Markdown and script-like files are never rendered as active content; text previews are served as `text/plain` and truncated. Everything else only downloads as an attachment.
 - **Response headers.** `Content-Security-Policy` restricts scripts, styles, images, media and connections to `'self'` and blocks framing. `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` and a restrictive `Permissions-Policy` are set on responses.
 - **Limits.** Per-file and total storage caps, JSON body limit, request timeouts and filename length limits are enforced.
@@ -129,7 +129,7 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 | `DELETE` | `/api/texts/:id` | joined | Delete a shared text note. |
 | `GET` | `/api/files` | joined | List files and storage usage. |
 | `POST` | `/api/files` | joined | Upload one file as a raw body with `X-File-Name` and `X-File-Type` headers. |
-| `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment; supports `Range: bytes=...` with `206`/`416` and `Accept-Ranges: bytes`. |
+| `GET` | `/api/files/:id/download` | joined | Download exact bytes as an attachment; supports `Range: bytes=...` with `206`/`416` and `Accept-Ranges: bytes`; unauthenticated browser requests redirect to `/`. |
 | `GET` | `/api/files/:id/preview` | joined | Inline preview for raster images and text-like files. |
 | `DELETE` | `/api/files/:id` | joined | Delete a file and its metadata; returns `undoWindowMs`. |
 | `POST` | `/api/files/:id/restore` | joined | Restore a just-deleted file during the undo window. |
