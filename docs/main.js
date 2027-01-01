@@ -6,23 +6,26 @@
   const status = document.querySelector('[data-handoff-status]');
   const manifest = document.querySelector('[data-manifest]');
   const count = document.querySelector('[data-board-count]');
+  const lane = room ? room.querySelector('.lane-line') : null;
+  const token = room ? room.querySelector('.lane-token') : null;
+  const handoffMs = 860;
 
   const samples = [
-    { tile: 'JPG', name: 'weekend-plan.jpg', meta: 'Phone · 2.8 MB' },
-    { tile: 'KEY', name: 'front-door-code', meta: 'Guest note · 24 B' },
+    { tile: 'TXT', name: 'wifi-password.txt', meta: 'Phone · 120 B' },
+    { tile: 'KEY', name: 'door-code', meta: 'Guest note · 24 B' },
     { tile: 'VID', name: 'garden-tour.mp4', meta: 'Phone · 18 MB' },
-    { tile: 'PDF', name: 'taxi-receipt.pdf', meta: 'Laptop · 180 kB' },
+    { tile: 'PDF', name: 'school-form.pdf', meta: 'Laptop · 680 kB' },
   ];
   let sampleCursor = 0;
   let sending = false;
   let autoSent = false;
 
-  function pluralDrops(total) {
-    return `${total} ${total === 1 ? 'drop' : 'drops'}`;
+  function pluralItems(total) {
+    return `${total} ${total === 1 ? 'item' : 'items'}`;
   }
 
   function updateCount() {
-    if (count && manifest) count.textContent = pluralDrops(manifest.children.length);
+    if (count && manifest) count.textContent = pluralItems(manifest.children.length);
   }
 
   function appendSample() {
@@ -62,26 +65,29 @@
     sending = true;
     autoSent = true;
     button.disabled = true;
-    if (status) status.textContent = 'Dropping from your phone…';
+    if (status) status.textContent = 'Adding a sample…';
 
     if (reduceMotion) {
       appendSample();
-      if (status) status.textContent = `${samples[sampleCursor - 1].name} landed on the host.`;
+      if (status) status.textContent = `${samples[sampleCursor - 1].name} added to the board.`;
       button.textContent = 'Send another →';
       button.disabled = false;
       sending = false;
       return;
     }
 
+    if (lane && token) {
+      room.style.setProperty('--lane-distance', `${Math.max(0, lane.clientWidth - token.offsetWidth - 2)}px`);
+    }
     room.classList.add('is-sending');
     window.setTimeout(() => {
       appendSample();
       room.classList.remove('is-sending');
-      if (status) status.textContent = `${samples[sampleCursor - 1].name} landed on the host.`;
+      if (status) status.textContent = `${samples[sampleCursor - 1].name} added to the board.`;
       button.textContent = 'Send another →';
       button.disabled = false;
       sending = false;
-    }, 820);
+    }, handoffMs);
   }
 
   if (button && room && manifest) {

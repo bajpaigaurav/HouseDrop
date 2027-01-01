@@ -1,0 +1,5 @@
+HouseDrop README demo GIF
+Source: local HouseDrop Rust app at http://127.0.0.1:53130, captured with browser automation on 2027-01-01.
+Content: search for "wifi", preview wifi-password.txt, close the preview, clear the search, and pin shopping-list.txt.
+Capture: 65 screenshots at 1200x800, recorded at roughly 12 fps.
+Encoding: 960x640 GIF, 80 ms per frame, 160-color palette; 2,396,707 bytes.

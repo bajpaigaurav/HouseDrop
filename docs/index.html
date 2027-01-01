@@ -4,15 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F5F6F3">
-  <meta name="description" content="HouseDrop turns any computer on your Wi-Fi into a private drop point for files, photos, keys and notes. Every screen sees the same live board. No app, no account, no cloud.">
+  <meta name="description" content="Share files, photos, Wi-Fi details and notes between devices on your home Wi-Fi. One computer runs HouseDrop; other devices open it in a browser. No app install, account or cloud upload.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="HouseDrop — Send it across the room, not across the world">
-  <meta property="og:description" content="A private drop point for files, photos, keys and notes on your house Wi-Fi. No app, no account, no cloud.">
+  <meta property="og:title" content="HouseDrop — Share files across your Wi-Fi">
+  <meta property="og:description" content="Share files, photos, Wi-Fi details and notes between devices on your home Wi-Fi. No app install, account or cloud upload.">
   <meta property="og:url" content="https://bajpaigaurav.github.io/HouseDrop/">
   <meta property="og:image" content="https://bajpaigaurav.github.io/HouseDrop/assets/housedrop-room.png">
   <meta property="og:image:alt" content="HouseDrop host view with a sample room board and invite QR rail.">
   <meta name="twitter:card" content="summary_large_image">
-  <title>HouseDrop — Send it across the room, not across the world</title>
+  <title>HouseDrop — Share files across your Wi-Fi</title>
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="preload" href="./assets/public-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
@@ -30,14 +30,14 @@
       </a>
 
       <nav class="site-nav" aria-label="Primary">
-        <a href="#why">Why</a>
+        <a href="#why">Problem</a>
         <a href="#how">How it works</a>
-        <a href="#board">The board</a>
+        <a href="#board">Board</a>
         <a href="#footprint">Footprint</a>
         <a class="nav-github" href="https://github.com/bajpaigaurav/HouseDrop">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
 
-      <a class="btn btn-small" href="#run">Run it</a>
+      <a class="btn btn-small" href="#run">Get started</a>
     </div>
   </header>
 
@@ -45,16 +45,16 @@
     <section class="hero" id="top" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1 id="hero-title">Send it across the <span class="accent-word">room.</span><br>Not across the world.</h1>
-          <p class="hero-lede">HouseDrop turns any computer on your Wi-Fi into a private drop point. Share files, photos, keys and notes from any screen on the same network. There is no app, no account and no cloud.</p>
+          <h1 id="hero-title">Share files across your <span class="accent-word">Wi-Fi.</span></h1>
+          <p class="hero-lede">HouseDrop turns one computer on your Wi-Fi into a shared board for files, photos, Wi-Fi details and notes. Open it in a browser on any phone, tablet or computer on the same network. No app install, account or cloud upload.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#run">Run it on your Wi-Fi</a>
             <a class="text-link" href="#board">See the board <span aria-hidden="true">↓</span></a>
           </div>
           <ul class="hero-facts" aria-label="HouseDrop facts">
-            <li>Local-only</li>
+            <li>Runs locally</li>
             <li>No account</li>
-            <li>Android · iPhone · Mac · Linux</li>
+            <li>Runs in any browser</li>
           </ul>
         </div>
 
@@ -94,7 +94,7 @@
           <div class="room-board">
             <div class="board-top">
               <strong>Room board</strong>
-              <span class="count" data-board-count>4 drops</span>
+              <span class="count" data-board-count>4 items</span>
             </div>
             <ul class="manifest-list" data-manifest aria-live="polite" aria-label="Sample room board">
               <li class="manifest-row">
@@ -122,9 +122,9 @@
 
           <div class="hero-room-foot">
             <button type="button" class="btn btn-primary btn-send" data-handoff>Send a sample <span aria-hidden="true">→</span></button>
-            <span class="room-note" data-handoff-status role="status" aria-live="polite">Try it. Nothing leaves this page.</span>
+            <span class="room-note" data-handoff-status role="status" aria-live="polite">This demo stays on this page.</span>
           </div>
-          <p class="demo-note">Illustrative room. It stays on this page.</p>
+          <p class="demo-note">This example room does not send anything.</p>
         </div>
       </div>
     </section>
@@ -132,20 +132,20 @@
     <section class="section section-why" id="why" aria-labelledby="why-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="why-title">Most houses have a dozen screens and no front door for a file.</h2>
-          <p class="section-lede">You already pay for the Wi-Fi. HouseDrop gives it one useful place for the things your devices hand each other.</p>
+          <h2 id="why-title">Moving a file between your own devices is harder than it should be.</h2>
+          <p class="section-lede">Your phone, laptop and tablet share the same Wi-Fi. They still have no simple place to share files.</p>
         </div>
 
         <div class="why-grid">
-          <p class="why-quote">“You shouldn’t have to upload a photo to yourself. Not when the laptop is two feet away.”</p>
+          <p class="why-quote">“Emailing a photo to yourself is unnecessary when your laptop is on the same Wi-Fi.”</p>
           <div class="why-copy">
-            <p>Your phone and your laptop live two feet apart. Moving a file between them should not need a cable or a cloud detour. One pocket may hold an Android while the desk has a Mac. The built-in tools do not always meet in the middle.</p>
-            <p>HouseDrop gives every device in the house one place to meet. It is a small room on a computer you already leave on. Open the host screen. Scan the QR code or type the six-digit PIN. The board appears on anything else: files, photos, keys and notes, all live.</p>
-            <ul class="everyday-list" aria-label="Everyday problems HouseDrop removes">
-              <li><strong>Phone → laptop</strong><span>No cable, no “message to self,” no cloud detour.</span></li>
-              <li><strong>Android ↔ iPhone</strong><span>One browser board both sides can open.</span></li>
-              <li><strong>The Wi-Fi key</strong><span>A note everyone can copy in one tap.</span></li>
-              <li><strong>A big video</strong><span>Stream it to the host over the network you already have.</span></li>
+            <p>Your phone and laptop may sit two feet apart, yet moving a file between them can still mean a cable or a cloud upload. Your phone may be Android and your laptop may be a Mac, and built-in sharing tools do not always work across them.</p>
+            <p>HouseDrop runs on one computer you already leave on. Open the host page, scan the QR code or type the six-digit PIN. The same board appears on every device: files, photos, Wi-Fi details and notes update live.</p>
+            <ul class="everyday-list" aria-label="Everyday uses for HouseDrop">
+              <li><strong>Phone to laptop</strong><span>Copy files without messaging yourself or uploading them.</span></li>
+              <li><strong>Android and iPhone</strong><span>Use one page in any browser.</span></li>
+              <li><strong>Wi-Fi details</strong><span>Post the network name and password once.</span></li>
+              <li><strong>A big video</strong><span>Watch it from the host without uploading it.</span></li>
             </ul>
           </div>
         </div>
@@ -155,25 +155,25 @@
     <section class="section section-how" id="how" aria-labelledby="how-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="how-title">Three small moves. Then every screen is in the room.</h2>
-          <p class="section-lede">No app installs. No guest accounts. No cloud bill. One computer runs the room. Everyone else opens a page.</p>
+          <h2 id="how-title">Three steps to share across your Wi-Fi.</h2>
+          <p class="section-lede">One computer runs HouseDrop. Everyone else opens a browser page. No app installs, guest accounts or cloud bill.</p>
         </div>
 
         <ol class="steps">
           <li class="step">
             <div class="step-top"><span class="step-number">01</span><span class="step-rule" aria-hidden="true"></span></div>
-            <h3>Start the room.</h3>
-            <p>Put HouseDrop on one computer on your home network. One binary serves the app and a tiny Rust backend.</p>
+            <h3>Start HouseDrop on one computer.</h3>
+            <p>Run the release binary on a computer connected to your home Wi-Fi. It serves the app and stores the shared files.</p>
           </li>
           <li class="step">
             <div class="step-top"><span class="step-number">02</span><span class="step-rule" aria-hidden="true"></span></div>
-            <h3>Let people in.</h3>
-            <p>Scan the host’s QR code or type the PIN. Everyone on the same Wi-Fi gets the same board in their browser.</p>
+            <h3>Join from another device.</h3>
+            <p>Scan the QR code or enter the PIN on a phone, tablet or computer using the same Wi-Fi.</p>
           </li>
           <li class="step">
             <div class="step-top"><span class="step-number">03</span><span class="step-rule" aria-hidden="true"></span></div>
-            <h3>Drop it. Watch it land.</h3>
-            <p>Drag, paste or pick a file. Share a key or a note. The board updates live on every open screen.</p>
+            <h3>Upload a file or post a note.</h3>
+            <p>Drag, paste or choose a file, or post text. The new item appears live on every open board.</p>
           </li>
         </ol>
       </div>
@@ -182,8 +182,8 @@
     <section class="section section-board" id="board" aria-labelledby="board-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="board-title">One board for the whole house.</h2>
-          <p class="section-lede">Not another chat thread. Not a folder that only one person can see. A calm shared counter for everything the house is handing around.</p>
+          <h2 id="board-title">What the board does.</h2>
+          <p class="section-lede">Every connected device sees the same live list of files and notes. Use it to pass things around without a chat thread or cloud folder.</p>
         </div>
 
         <div class="board-showcase">
@@ -191,31 +191,31 @@
             <div class="shot-frame">
               <img src="./assets/housedrop-room.png" width="1440" height="900" alt="HouseDrop host view with a sample room board and invite QR rail.">
             </div>
-            <figcaption>Actual host view. Sample room content shown.</figcaption>
+            <figcaption>The screenshot shows the host view with sample room content.</figcaption>
           </figure>
 
           <div class="feature-manifest">
-            <h3>A room, not a toolbox.</h3>
+            <h3>What you can do.</h3>
             <dl class="feature-list">
               <div class="feature-item">
-                <dt>Drop anything</dt>
-                <dd>Files of any type stream over your Wi-Fi. Drag, paste or pick them. You can cancel a slow upload without leaving a stray file behind.</dd>
+                <dt>Upload files</dt>
+                <dd>Files stream over your Wi-Fi. Drag, paste or pick them. You can cancel a slow upload without leaving a partial file behind.</dd>
               </div>
               <div class="feature-item">
-                <dt>Share text and keys</dt>
-                <dd>Post a Wi-Fi password, door code, link or note. Everyone can copy it in one tap. Choose when it expires.</dd>
+                <dt>Post text</dt>
+                <dd>Share a Wi-Fi password, door code, link or note. Everyone can copy it in one tap. Set an expiry.</dd>
               </div>
               <div class="feature-item">
-                <dt>See it before you open it</dt>
-                <dd>Preview images, video, audio and PDFs inline. Media controls stay quiet. Nothing autoplays.</dd>
+                <dt>Preview files</dt>
+                <dd>Open images, video, audio and PDFs in the page. Media does not autoplay.</dd>
               </div>
               <div class="feature-item">
-                <dt>Collect quietly</dt>
-                <dd>Drop Box lets guests send files while the board stays hidden. The host still sees every drop.</dd>
+                <dt>Drop Box mode</dt>
+                <dd>Guests can upload files while the board stays hidden. The host still sees every upload.</dd>
               </div>
               <div class="feature-item">
-                <dt>Find it later</dt>
-                <dd>Search files and notes. Pin what matters, set an expiry or bundle files into a ZIP. Each card shows its download history.</dd>
+                <dt>Search and manage</dt>
+                <dd>Search files and notes. Pin items, set expiry, bundle files into a ZIP, and see download counts.</dd>
               </div>
             </dl>
           </div>
@@ -226,36 +226,36 @@
     <section class="section section-footprint" id="footprint" aria-labelledby="footprint-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="footprint-title">Small on purpose.</h2>
-          <p class="section-lede">HouseDrop used to run as a Node server. Now one static Rust binary does the same job. It uses far less of your computer.</p>
+          <h2 id="footprint-title">Smaller footprint.</h2>
+          <p class="section-lede">The server used to run on Node. It now runs as one Rust binary and uses less memory.</p>
         </div>
 
         <div class="footprint-grid">
           <div class="footprint-visual">
             <p class="footprint-label">Idle physical memory <span>measured on an Apple-silicon Mac</span></p>
-            <div class="footprint-bars" role="img" aria-label="Earlier Node server: 37.6 MiB. HouseDrop Rust binary: 3.4 MiB.">
+            <div class="footprint-bars" role="img" aria-label="Node server before: 37.6 MiB. Rust server now: 3.4 MiB.">
               <div class="bar-row">
-                <span class="bar-name">Earlier Node server</span>
-                <span class="bar-track"><span class="bar" style="--bar: 100%"></span></span>
+                <span class="bar-name">Node server (before)</span>
+                <span class="bar-track"><span class="bar" style="--bar: 1"></span></span>
                 <strong>37.6 MiB</strong>
               </div>
               <div class="bar-row">
-                <span class="bar-name">HouseDrop today</span>
-                <span class="bar-track"><span class="bar is-accent" style="--bar: 9%"></span></span>
+                <span class="bar-name">Rust server (now)</span>
+                <span class="bar-track"><span class="bar is-accent" style="--bar: 0.09"></span></span>
                 <strong>3.4 MiB</strong>
               </div>
             </div>
-            <p class="footprint-kicker">About <strong>11×</strong> smaller at rest.</p>
+            <p class="footprint-kicker">About <strong>11×</strong> less memory at rest.</p>
           </div>
 
           <div class="footprint-copy">
             <dl class="footprint-facts">
               <div>
-                <dt>Earlier Node server</dt>
+                <dt>Node server (before)</dt>
                 <dd>79.7–81.7 MiB idle RSS. 114 MiB physical footprint under four parallel 32 MiB downloads. It needed Node at runtime.</dd>
               </div>
               <div>
-                <dt>HouseDrop today</dt>
+                <dt>Rust server (now)</dt>
                 <dd>10.0–12.6 MiB idle RSS. 3.4–4.1 MiB idle physical footprint. 4.8 MiB peak in the same download burst. One 5.8 MiB Rust binary.</dd>
               </div>
               <div>
@@ -263,7 +263,7 @@
                 <dd>5.8 MiB binary and a 384 KiB browser build. No Node runtime in production. Node stays a build tool, not a running dependency.</dd>
               </div>
             </dl>
-            <p class="footprint-method">Measured on the original Apple-silicon Mac. We count only the app process. We exclude npm and supervisor wrappers. <a href="https://github.com/bajpaigaurav/HouseDrop#footprint-node-vs-rust">Read the full table and method in the README</a>.</p>
+            <p class="footprint-method">Measured on an Apple-silicon Mac. The numbers cover only the app process, not npm or supervisor wrappers. <a href="https://github.com/bajpaigaurav/HouseDrop#footprint-node-vs-rust">Read the full table and method in the README</a>.</p>
           </div>
         </div>
       </div>
@@ -272,18 +272,18 @@
     <section class="section section-run" id="run" aria-labelledby="run-title">
       <div class="wrap run-grid">
         <div class="run-copy">
-          <h2 id="run-title">Give your house a drop point.</h2>
-          <p>Start the room on a computer you already leave on. Everyone else needs a browser on the same Wi-Fi.</p>
+          <h2 id="run-title">Run it on your home Wi-Fi.</h2>
+          <p>Start HouseDrop on a computer you leave on. Other devices on the same Wi-Fi only need a browser.</p>
           <div class="run-actions">
             <a class="btn btn-primary" href="https://github.com/bajpaigaurav/HouseDrop#quick-start">Read the quick start</a>
             <a class="text-link" href="https://github.com/bajpaigaurav/HouseDrop">Browse the source <span aria-hidden="true">↗</span></a>
           </div>
-          <p class="run-note">Needs Node 22+, Rust and <code>openssl</code> on the host. Guests need only a browser. Built for a trusted home network. Do not expose it to the internet.</p>
+          <p class="run-note">Needs Node 22+, Rust and <code>openssl</code> on the host. Guests only need a browser. For a trusted home network. Do not expose it to the internet.</p>
         </div>
 
         <div class="terminal-card">
           <div class="terminal-head">
-            <span class="terminal-label">One command on the host</span>
+            <span class="terminal-label">Run these on the host</span>
             <button type="button" class="terminal-copy" data-copy-command>Copy</button>
           </div>
           <pre><code id="quickstart-command">git clone https://github.com/bajpaigaurav/HouseDrop.git
@@ -301,7 +301,7 @@ npm start</code></pre>
         <img src="./assets/favicon.svg" width="32" height="32" alt="">
         <span class="brand-name">HouseDrop</span>
       </a>
-      <p class="footer-note">Built for the Wi-Fi in your house. Files stay on your computer.</p>
+      <p class="footer-note">Runs on your home Wi-Fi. Files stay on your computer.</p>
       <nav class="footer-links" aria-label="Footer">
         <a href="https://github.com/bajpaigaurav/HouseDrop">GitHub</a>
         <a href="https://github.com/bajpaigaurav/HouseDrop#readme">README</a>

@@ -1,25 +1,31 @@
 # HouseDrop
 
-Share anything across the house Wi-Fi from a browser: files, links, keys or a quick note. No app, no account, no cloud.
+Share files, links, Wi-Fi details and notes from a browser on your home Wi-Fi. No app install, account or cloud upload.
 
 **Live site:** [bajpaigaurav.github.io/HouseDrop](https://bajpaigaurav.github.io/HouseDrop/) · [Quick start](#quick-start) · [Footprint](#footprint-node-vs-rust) · [API](#api-summary)
 
 Start one HouseDrop server on any computer on your home network. The backend is a small Rust (Tokio + Axum) binary and the browser app is the built React bundle. Everyone else opens the address in a browser, joins with the PIN or QR code, and uploads, downloads or deletes files and shared text together. Files and text stay in the server's `data/` folder and never leave your network.
 
-## The problem HouseDrop solves
+## Demo
 
-A house can have an Android phone, an iPhone, two MacBooks, a Windows laptop and a Linux server in the cupboard. Every one of those screens can browse the same Wi-Fi. Getting one file from one screen to another is still surprisingly awkward.
+![HouseDrop demo: search the board, preview a file, then pin an item](docs/assets/housedrop-demo.gif)
 
-HouseDrop started from that exact friction. The author was moving files between Android, iPhone, MacBooks and Linux servers, and the options were all detours: message the file to yourself, find a USB cable, add every device to a cloud drive, or keep passing a flash disk around. AirDrop and Nearby Share help only inside their own ecosystems. Cloud drives need an account, internet access and a copy on someone else's computer.
+The GIF shows the real app: search the board, preview `wifi-password.txt`, clear the search and pin `shopping-list.txt`.
 
-HouseDrop gives the household one small room on a computer it already leaves on:
+## Why HouseDrop exists
+
+A house can have an Android phone, an iPhone, two MacBooks, a Windows laptop and a Linux server in the cupboard. Every one of those screens can browse the same Wi-Fi. Moving one file from one screen to another is still awkward.
+
+HouseDrop started from that problem. The author was moving files between Android, iPhone, MacBooks and Linux servers. Each option added a step: message the file to yourself, find a USB cable, add every device to a cloud drive, or pass a flash disk around. AirDrop and Nearby Share work only inside their own ecosystems. Cloud drives need an account, internet access and a copy on someone else's computer.
+
+HouseDrop gives the household one shared board on a computer it already leaves on:
 
 - **An Android phone can drop a photo for the MacBook** without installing an app or uploading it to a cloud account.
 - **A guest can get the Wi-Fi key** by opening a browser and copying a shared note.
 - **A Linux server can collect files from phones** while the board stays hidden from guests.
-- **The host sees the whole room live** over Server-Sent Events, with no refresh button.
+- **The host sees the whole board live** over Server-Sent Events, with no refresh button.
 
-| Everyday problem | The usual detour | The HouseDrop path |
+| Everyday problem | Usual detour | HouseDrop |
 | --- | --- | --- |
 | Phone to laptop | Message the file to yourself, or find a cable | Open the room and drop the file |
 | Android with an iPhone | AirDrop or Nearby Share stops at the ecosystem edge | One browser board both devices can open |
@@ -27,7 +33,7 @@ HouseDrop gives the household one small room on a computer it already leaves on:
 | A large video | Wait for a cloud upload, then download again | Stream it across the local network |
 | Guests need to send files | Give them a cloud folder or a messaging group | Turn on Drop Box mode: uploads only |
 
-**Who it is for:** households, roommates, home offices and small homelabs that trust their local Wi-Fi. It is for people who want a practical front door for their devices without turning their home network into a cloud account.
+**Who it is for:** households, roommates, home offices and small homelabs that trust their local Wi-Fi. It is for people who want a simple shared board for their devices without turning their home network into a cloud account.
 
 **What it is not:** an internet file-sharing service, an encrypted-at-rest vault, an account system, a malware scanner or a replacement for automatic backups. See [What HouseDrop does not do](#what-housedrop-does-not-do).
 
@@ -38,9 +44,10 @@ The public site is a single static page in `docs/`, served by GitHub Pages from 
 - **Live:** [bajpaigaurav.github.io/HouseDrop](https://bajpaigaurav.github.io/HouseDrop/)
 - **Source:** `docs/index.html`, `docs/styles.css`, `docs/main.js`, `docs/assets/`
 - **No build step:** GitHub Pages serves the static files directly; fonts are self-hosted and the page makes no external requests unless you click a GitHub link.
-- **Made to explain and sell the idea:** the hero has a working sample handoff, the problem section names the everyday detours, the board section shows a real host screenshot, and the dark footprint section compares the Node and Rust runtimes.
+- **What it covers:** the hero has a working sample handoff, the problem section names the everyday detours, the board section shows a host screenshot, and the dark footprint section compares the Node and Rust runtimes.
 - **Local preview:** `python3 -m http.server 53120 --directory docs` and open `http://127.0.0.1:53120/`.
 - **Screenshot provenance:** `docs/assets/housedrop-room.png` is the unretouched `parcel-final4` desktop board capture from the app; `docs/assets/housedrop-room.provenance.txt` records the source path and dimensions.
+- **Demo GIF:** `docs/assets/housedrop-demo.gif` shows the real app and is embedded above.
 
 ## Feature pack
 
@@ -268,7 +275,7 @@ The browser bundle grew when the ten feature-pack additions and self-hosted vari
 | Shipped app total | Node runtime + `server/` + `dist/` + installed dependencies | Binary + `dist/` = about 6.2 MiB | No Node runtime needed to serve it |
 | Installed `node_modules` | 51 MiB (build/dev toolchain) | 51 MiB (build/dev toolchain) | Build-time only; not needed once the binary and `dist/` exist |
 | Runtime data | Small JSON + files under `data/` | Same: 8 KiB for an empty room | User file bytes are separate from the footprint above |
-| Landing page `docs/` | Legacy repo did not have a public site | 236 KiB | Static GitHub Pages source, including screenshot and font |
+| Landing page `docs/` | Legacy repo did not have a public site | 2.50 MiB | Static GitHub Pages source, including the 2.3 MiB demo GIF, screenshot and font |
 
 ### How to measure it again
 
@@ -283,7 +290,7 @@ du -sk dist
 find dist -type f -exec stat -f '%z %N' {} \; | awk '{s+=$1} END {printf "%d bytes = %.1f KiB\\n", s, s/1024}'
 ```
 
-RSS includes shared library pages; `vmmap -summary` physical footprint is the better app-owned number. The Node baseline came from a real Node v24 `node server/index.js` process on the same Mac; the Rust numbers come from the release binary built from this repository. The 32 MiB download timings are localhost micro-benchmarks, not a network throughput promise. The current landing page adds a separate `docs/` static directory (about 236 KiB including the screenshot and font); it is not part of the running app.
+RSS includes shared library pages; `vmmap -summary` physical footprint is the better app-owned number. The Node baseline came from a real Node v24 `node server/index.js` process on the same Mac; the Rust numbers come from the release binary built from this repository. The 32 MiB download timings are localhost micro-benchmarks, not a network throughput promise. The current landing page adds a separate `docs/` static directory (about 2.50 MiB including the demo GIF, screenshot and font); it is not part of the running app.
 
 The old Node server stays in `server/index.js` as a regression reference (`npm run start:node`), but the default `npm start` builds and runs the Rust binary. Do not deploy the legacy Node server unless you are intentionally comparing behavior.
 
