@@ -68,22 +68,29 @@ Ten additions built on the Rust runtime:
 
 ## Quick start
 
-Requires Node.js 22 or newer for the frontend build, a Rust toolchain (`cargo`) for the backend, and `openssl` to generate the local HTTPS certificate.
+Requires Node.js 22 or newer for the frontend build and a Rust toolchain (`cargo`) for the backend. `openssl` is only needed for the optional HTTPS certificate.
 
 ```bash
 npm install
 npm start
 ```
 
-`npm start` builds the browser app, builds the Rust backend in release mode, generates or refreshes the local HTTPS certificate in `data/certs/`, and starts `./rust/target/release/housedrop`. Open the local URL it prints on the host machine (`https://127.0.0.1:3000` by default) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`https://<lan-ip>:3000`), scan the QR or enter the PIN.
+`npm start` builds the browser app, builds the Rust backend in release mode, and starts `./rust/target/release/housedrop`. With no certificate files in `data/certs/` it serves plain HTTP on port 3000: open the local URL it prints on the host machine (`http://127.0.0.1:3000`) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN. No certificate warning appears on any device and no trust step is needed.
 
-Trust the local CA once so Chrome accepts the HTTPS origin without a certificate warning:
+Plain HTTP is the default because HouseDrop is LAN-only and the host view runs on `localhost`, which browsers already treat as a secure context (clipboard copy still works there). Guests on other devices get the legacy copy fallback and can upload, download and use notes as usual. Two tradeoffs on plain HTTP: traffic on the Wi-Fi is unencrypted, and Chrome asks **Keep** on downloads from `http://<lan-ip>` origins.
+
+### Optional HTTPS
+
+If you want an encrypted LAN origin, generate a local CA and server certificate:
 
 ```bash
-npm run trust-cert
+npm run cert
+npm start
 ```
 
-Approve the macOS prompt; then restart Chrome. Other devices need `data/certs/ca.pem` trusted once, or can use Chrome's per-download **Keep** option on HTTP.
+The server then serves HTTPS on the same port, advertises `https://` URLs, and marks the session cookie `Secure`. Browsers show a certificate warning until the CA is trusted on each client device: run `npm run trust-cert` once on the host Mac (approve the system prompt, restart Chrome), and on phones or other devices install `data/certs/ca.pem` as a trusted certificate, or click **Proceed** on the warning once. A device that skips that step still works after **Proceed**, or can run plain HTTP instead.
+
+`npm run cert` writes the LAN address into the certificate; re-run it whenever the host's LAN IP changes.
 
 To rebuild or run only the backend binary:
 
@@ -98,10 +105,10 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 
 | Command | What it does |
 | --- | --- |
-| `npm start` | Builds the frontend and Rust backend, refreshes the local certificate, then serves HTTPS. |
+| `npm start` | Builds the frontend and Rust backend, then serves HTTP (or HTTPS when `data/certs/server.crt` and `server.key` exist). |
 | `npm run build` | Builds the React frontend into `dist/`. |
 | `npm run build:rust` | Builds the release Rust backend into `rust/target/release/housedrop`. |
-| `npm run cert` | Generates or refreshes the local CA and HTTPS certificate in `data/certs/`. |
+| `npm run cert` | Optional: generates or refreshes the local CA and HTTPS certificate in `data/certs/`. |
 | `npm run trust-cert` | Trusts `data/certs/ca.pem` in the macOS login keychain (approve the system prompt). |
 | `npm run start:node` | Legacy Node backend reference (not the default runtime). |
 | `npm test` | Runs the legacy unit and integration tests. |
@@ -112,7 +119,7 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 
 ## How it works
 
-- One Rust process (Tokio + Axum + rustls) serves the built React app and the JSON/SSE API over HTTPS when `data/certs/server.crt` and `server.key` exist. It has no GC and no Node runtime in production; Node is only needed to build the frontend.
+- One Rust process (Tokio + Axum + rustls) serves the built React app and the JSON/SSE API over plain HTTP, or HTTPS when `data/certs/server.crt` and `server.key` exist. It has no GC and no Node runtime in production; Node is only needed to build the frontend.
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It can name itself (optional, 40 characters max), enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie carrying its device id and label. The host invite card shows who is in the room.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
@@ -191,7 +198,7 @@ HouseDrop is designed for a trusted home network, not for internet exposure.
 
 ### What HouseDrop does not do
 
-- No automatic trust installation on client devices. Each device must trust `data/certs/ca.pem` once; the `npm run trust-cert` helper covers the macOS login keychain. Without certificate files, HouseDrop falls back to HTTP.
+- Plain HTTP is the default, so no trust step or certificate warning is involved. If you enable HTTPS with `npm run cert`, there is no automatic trust installation on client devices: each device must trust `data/certs/ca.pem` once; the `npm run trust-cert` helper covers the macOS login keychain.
 - No encryption at rest. Files on disk are readable by anyone with access to the server's `data/` folder.
 - No accounts or per-user permissions. Anyone with the room PIN can upload, download, copy and delete any file or shared text in the room.
 - No multi-room support, file versioning, backups, resumable uploads, video/audio transcoding, or server-side PDF rendering.

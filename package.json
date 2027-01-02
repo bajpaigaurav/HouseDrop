@@ -12,7 +12,7 @@
     "build:rust": "cargo build --release --manifest-path rust/Cargo.toml",
     "cert": "bash scripts/gen-local-cert.sh",
     "trust-cert": "bash scripts/trust-local-cert.sh",
-    "prestart": "npm run build && npm run build:rust && npm run cert",
+    "prestart": "npm run build && npm run build:rust",
     "start": "./rust/target/release/housedrop",
     "start:node": "node server/index.js",
     "test": "node --test",
