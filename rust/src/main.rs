@@ -3,7 +3,7 @@ mod auth;
 mod config;
 mod store;
 
-use app::{build_router, lan_addresses, lan_urls, spawn_sweeper, AppState};
+use app::{build_router, join_base, lan_addresses, lan_urls, spawn_sweeper, AppState};
 use axum_server::tls_rustls::RustlsConfig;
 use config::{Config, VERSION};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
@@ -106,10 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = store.settings_snapshot();
     let urls = lan_urls(port, tls);
     let pin = store.pin();
-    let join = urls
-        .first()
-        .cloned()
-        .unwrap_or_else(|| format!("{scheme}://127.0.0.1:{port}"));
+    let join = join_base(&urls, port, tls);
     println!("HouseDrop {VERSION} is on the house Wi-Fi.");
     println!("  Local:   {scheme}://127.0.0.1:{port}");
     if urls.is_empty() {
