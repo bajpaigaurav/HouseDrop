@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createHouseDropServer } from '../server/app.js';
+import { createHouseDropServer, isPrivateIPv4, isTailscaleIPv4, rankLanCandidates } from '../server/app.js';
 
 const PIN = '246810';
 const SECRET = 'test-session-secret-0123456789abcdef0123456789abcdef';
@@ -1106,4 +1106,37 @@ test('text shares are rate limited per client address', async () => {
     assert.equal(third.data.error, 'TOO_MANY_SHARES');
     assert.match(third.response.headers.get('retry-after') || '', /^\d+$/);
   });
+});
+
+test('LAN addresses prefer normal private Wi-Fi over Tailscale and virtual bridges', () => {
+  const wifiAndTailscale = rankLanCandidates([
+    { name: 'tailscale0', address: '100.64.0.10', prefixLen: 32 },
+    { name: 'en0', address: '192.168.1.20', prefixLen: 24 },
+  ]);
+  assert.deepEqual(wifiAndTailscale, ['192.168.1.20', '100.64.0.10']);
+
+  const wifiAndDocker = rankLanCandidates([
+    { name: 'docker0', address: '172.17.0.1', prefixLen: 16 },
+    { name: 'en0', address: '192.168.1.20', prefixLen: 24 },
+  ]);
+  assert.deepEqual(wifiAndDocker, ['192.168.1.20', '172.17.0.1']);
+
+  const tailscaleOnly = rankLanCandidates([{ name: 'tailscale0', address: '100.64.0.10', prefixLen: 32 }]);
+  assert.deepEqual(tailscaleOnly, ['100.64.0.10']);
+
+  const numeric = rankLanCandidates([
+    { name: 'en0', address: '192.168.1.9', prefixLen: 24 },
+    { name: 'en1', address: '192.168.1.10', prefixLen: 24 },
+  ]);
+  assert.deepEqual(numeric, ['192.168.1.9', '192.168.1.10']);
+});
+
+test('Tailscale address range is exactly 100.64.0.0/10', () => {
+  assert.equal(isTailscaleIPv4('100.64.0.0'), true);
+  assert.equal(isTailscaleIPv4('100.127.255.255'), true);
+  assert.equal(isTailscaleIPv4('100.63.255.255'), false);
+  assert.equal(isTailscaleIPv4('100.128.0.0'), false);
+  // 172.17.x is private, not Tailscale.
+  assert.equal(isPrivateIPv4('172.17.0.1'), true);
+  assert.equal(isPrivateIPv4('172.32.0.1'), false);
 });

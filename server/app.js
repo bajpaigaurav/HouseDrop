@@ -160,16 +160,64 @@ async function streamStoredFile(req, res, filePath, stat, file, { contentType, d
   }
 }
 
+function isPrivateIPv4(address) {
+  const parts = address.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part))) return false;
+  const [a, b] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function isTailscaleIPv4(address) {
+  const parts = address.split('.').map(Number);
+  if (parts.length !== 4) return false;
+  return parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+}
+
+function isVirtualInterface(name) {
+  const lower = String(name || '').toLowerCase();
+  return ['docker', 'br-', 'veth', 'utun', 'tun', 'wg', 'tailscale', 'zt', 'vmnet', 'vboxnet', 'virbr']
+    .some((prefix) => lower.startsWith(prefix));
+}
+
+function addressRank(name, address, prefixLen) {
+  if (isTailscaleIPv4(address)) return 4;
+  if (isPrivateIPv4(address)) {
+    return isVirtualInterface(name) || prefixLen === 32 ? 3 : 0;
+  }
+  return 2;
+}
+
+function ipv4ToNumber(address) {
+  return address.split('.').reduce((total, part) => total * 256 + Number(part), 0);
+}
+
+function rankLanCandidates(candidates) {
+  const best = new Map();
+  for (const { name, address, prefixLen } of candidates) {
+    const rank = addressRank(name, address, prefixLen);
+    const current = best.get(address);
+    if (current === undefined || rank < current) best.set(address, rank);
+  }
+  return [...best.keys()]
+    .sort((a, b) => {
+      const rankA = best.get(a);
+      const rankB = best.get(b);
+      return rankA !== rankB ? rankA - rankB : ipv4ToNumber(a) - ipv4ToNumber(b);
+    });
+}
+
+export { rankLanCandidates, isPrivateIPv4, isTailscaleIPv4, isVirtualInterface };
+
 function getLanAddresses() {
-  const addresses = [];
-  for (const entries of Object.values(os.networkInterfaces())) {
+  const candidates = [];
+  for (const [name, entries] of Object.entries(os.networkInterfaces())) {
     for (const info of entries || []) {
       if (info.family !== 'IPv4' || info.internal) continue;
       if (info.address.startsWith('169.254.')) continue;
-      addresses.push(info.address);
+      candidates.push({ name, address: info.address, prefixLen: info.cidr ? Number(info.cidr.split('/')[1]) : 24 });
     }
   }
-  return [...new Set(addresses)];
+  return rankLanCandidates(candidates);
 }
 
 function getLanUrls(port) {

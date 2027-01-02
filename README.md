@@ -77,6 +77,8 @@ npm start
 
 `npm start` builds the browser app, builds the Rust backend in release mode, and starts `./rust/target/release/housedrop`. With no certificate files in `data/certs/` it serves plain HTTP on port 3000: open the local URL it prints on the host machine (`http://127.0.0.1:3000`) to see the invite QR, PIN and join link. People on the same Wi-Fi open the printed network URL (`http://<lan-ip>:3000`), scan the QR or enter the PIN. No certificate warning appears on any device and no trust step is needed.
 
+When the machine has more than one address (Wi-Fi plus Tailscale, a Docker bridge, a VPN), the join link, QR code, **Copy link** button and the startup `Join:` line prefer a normal private Wi-Fi/Ethernet address (`192.168.x.y`, `10.x.y.z`, `172.16-31.x.y`). Other addresses still work and are listed after it; Tailscale (`100.64.0.0/10`) and virtual interfaces (`docker*`, `br-*`, `veth*`, `utun*`, `tun*`, `wg*`) come last.
+
 Plain HTTP is the default because HouseDrop is LAN-only and the host view runs on `localhost`, which browsers already treat as a secure context (clipboard copy still works there). Guests on other devices get the legacy copy fallback and can upload, download and use notes as usual. Two tradeoffs on plain HTTP: traffic on the Wi-Fi is unencrypted, and Chrome asks **Keep** on downloads from `http://<lan-ip>` origins.
 
 ### Optional HTTPS
@@ -121,6 +123,7 @@ The server prints the local URL, network URLs, PIN, data folder and limits on st
 
 - One Rust process (Tokio + Axum + rustls) serves the built React app and the JSON/SSE API over plain HTTP, or HTTPS when `data/certs/server.crt` and `server.key` exist. It has no GC and no Node runtime in production; Node is only needed to build the frontend.
 - The host machine's loopback address (`localhost` / `127.0.0.1` / `::1`) is the host view and sees the invite card, QR code, PIN and join link.
+- The join link, QR code and **Copy link** button use the best-ranked address: a private Wi-Fi/Ethernet address first, other addresses next, virtual bridges and Tailscale last. All addresses are listed under `lanUrls` and in the startup `Wi-Fi:` lines.
 - A device on the house Wi-Fi opens the network URL and gets the join gate. It can name itself (optional, 40 characters max), enters the PIN (six digits by default; 4 to 12 if `HOUSEDROP_PIN` is set), or opens the host's QR link (`/#pin=...`), and gets an HttpOnly session cookie carrying its device id and label. The host invite card shows who is in the room.
 - Files are uploaded as raw request bodies, streamed directly to disk under a random UUID, and listed on every open screen through Server-Sent Events (SSE).
 - Text and keys are posted to `/api/texts`, stored as JSON metadata under a random UUID, and listed on every open screen through SSE; text can be copied in one tap and removed by anyone in the room.
@@ -176,7 +179,7 @@ PORT=8080 MAX_FILE_MB=200 MAX_STORAGE_MB=2000 npm start
 
 HouseDrop is designed for a trusted home network, not for internet exposure.
 
-- **LAN-only by default.** The UI and API make no external network calls, load no CDNs or remote fonts, and send files nowhere except the local server. The server binds explicit loopback and current LAN IPv4 addresses (no wildcard all-interface listener); set `HOST=127.0.0.1` if you only want the host machine.
+- **LAN-only by default.** The UI and API make no external network calls, load no CDNs or remote fonts, and send files nowhere except the local server. The server binds explicit loopback and current LAN IPv4 addresses (no wildcard all-interface listener); set `HOST=127.0.0.1` if you only want the host machine. Because it binds every current address, a VPN or tailnet address such as Tailscale is reachable too: devices on that VPN/tailnet can open the join screen if they can route to the host, and still need the room PIN. The join link and QR code advertise the Wi-Fi address, not the VPN address.
 - **Join gate.** Guests need the room PIN to get a signed, HttpOnly, SameSite=Lax session cookie. Session tokens are HMAC-signed with a secret kept in `data/settings.json`; forged, tampered and expired tokens are rejected.
 - **Host access.** Only a loopback connection whose `Host` is `localhost`, `127.0.0.1` or `::1` is treated as the host. A remote device cannot become host by sending a header.
 - **Mutation checks.** Every POST and DELETE requires the `X-HouseDrop: 1` header, rejects cross-site fetch metadata, and checks that an Origin header (when present) matches the request host.

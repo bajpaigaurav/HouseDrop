@@ -20,9 +20,9 @@ use qrcode::QrCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -526,18 +526,69 @@ fn text_limits(state: &AppState) -> Value {
     json!({"maxTextBytes": settings.max_text_bytes, "maxTexts": settings.max_texts})
 }
 
+/// One IPv4 address to advertise, with the interface name and CIDR prefix it came from.
+pub type LanCandidate = (String, Ipv4Addr, u8);
+
+/// RFC 1918 private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
+pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+/// Tailscale's CGNAT range: 100.64.0.0/10 (100.64.0.0 through 100.127.255.255).
+pub fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 100 && (64..=127).contains(&b)
+}
+
+/// Interfaces that usually do not lead to a phone on the house Wi-Fi.
+pub fn is_virtual_interface(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["docker", "br-", "veth", "utun", "tun", "wg", "tailscale", "zt", "vmnet", "vboxnet", "virbr"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+/// Lower is better. Normal private Wi-Fi/Ethernet first, Tailscale last.
+fn address_rank(name: &str, ip: Ipv4Addr, prefix_len: u8) -> u8 {
+    if is_tailscale_ipv4(ip) {
+        return 4;
+    }
+    if is_private_ipv4(ip) {
+        if is_virtual_interface(name) || prefix_len == 32 { 3 } else { 0 }
+    } else {
+        2
+    }
+}
+
+/// Rank candidate addresses by how likely a phone on the Wi-Fi can reach them,
+/// dedupe by IP, and sort numerically within each rank.
+pub fn rank_lan_candidates(candidates: &[LanCandidate]) -> Vec<String> {
+    let mut best: BTreeMap<Ipv4Addr, u8> = BTreeMap::new();
+    for (name, ip, prefix_len) in candidates {
+        let rank = address_rank(name, *ip, *prefix_len);
+        let entry = best.entry(*ip).or_insert(rank);
+        if rank < *entry {
+            *entry = rank;
+        }
+    }
+    let mut ranked: Vec<(u8, Ipv4Addr)> = best.into_iter().map(|(ip, rank)| (rank, ip)).collect();
+    ranked.sort();
+    ranked.into_iter().map(|(_, ip)| ip.to_string()).collect()
+}
+
 pub fn lan_addresses() -> Vec<String> {
-    let mut addresses = BTreeSet::new();
+    let mut candidates: Vec<LanCandidate> = Vec::new();
     if let Ok(interfaces) = if_addrs::get_if_addrs() {
         for interface in interfaces {
             if let if_addrs::IfAddr::V4(addr) = interface.addr {
                 if !addr.ip.is_loopback() && !addr.ip.is_link_local() {
-                    addresses.insert(addr.ip.to_string());
+                    candidates.push((interface.name, addr.ip, addr.prefixlen));
                 }
             }
         }
     }
-    addresses.into_iter().collect()
+    rank_lan_candidates(&candidates)
 }
 
 fn scheme(tls: bool) -> &'static str {
@@ -549,9 +600,14 @@ pub fn lan_urls(port: u16, tls: bool) -> Vec<String> {
     lan_addresses().into_iter().map(|address| format!("{scheme}://{address}:{port}")).collect()
 }
 
+/// The first ranked LAN URL, or loopback when there is no LAN address.
+pub fn join_base(urls: &[String], port: u16, tls: bool) -> String {
+    urls.first().cloned().unwrap_or_else(|| format!("{}://127.0.0.1:{port}", scheme(tls)))
+}
+
 fn join_details(port: u16, pin: &str, tls: bool) -> (Vec<String>, String, String, String) {
     let urls = lan_urls(port, tls);
-    let base = urls.first().cloned().unwrap_or_else(|| format!("{}://127.0.0.1:{port}", scheme(tls)));
+    let base = join_base(&urls, port, tls);
     let join_url = format!("{base}/#pin={}", percent_encode_component(pin));
     let qr_data_url = qr_data_url(&join_url);
     (urls, join_url, qr_data_url, base)
@@ -1579,4 +1635,89 @@ async fn static_handler(State(state): State<AppState>, req: Request) -> Response
     };
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(name: &str, ip: &str, prefix_len: u8) -> LanCandidate {
+        (name.to_string(), ip.parse().unwrap(), prefix_len)
+    }
+
+    #[test]
+    fn wifi_beats_tailscale_and_both_are_listed() {
+        let ranked = rank_lan_candidates(&[
+            candidate("tailscale0", "100.64.0.10", 32),
+            candidate("en0", "192.168.1.20", 24),
+        ]);
+        assert_eq!(ranked.first().map(String::as_str), Some("192.168.1.20"));
+        assert!(ranked.contains(&"100.64.0.10".to_string()));
+        assert_eq!(ranked.len(), 2);
+    }
+
+    #[test]
+    fn wifi_beats_docker_bridge() {
+        let ranked = rank_lan_candidates(&[
+            candidate("docker0", "172.17.0.1", 16),
+            candidate("en0", "192.168.1.20", 24),
+        ]);
+        assert_eq!(ranked.first().map(String::as_str), Some("192.168.1.20"));
+        assert_eq!(ranked.last().map(String::as_str), Some("172.17.0.1"));
+    }
+
+    #[test]
+    fn tailscale_only_is_used() {
+        let ranked = rank_lan_candidates(&[candidate("tailscale0", "100.64.0.10", 32)]);
+        assert_eq!(ranked, vec!["100.64.0.10".to_string()]);
+    }
+
+    #[test]
+    fn tailscale_range_boundaries() {
+        assert!(is_tailscale_ipv4("100.64.0.0".parse().unwrap()));
+        assert!(is_tailscale_ipv4("100.127.255.255".parse().unwrap()));
+        assert!(!is_tailscale_ipv4("100.63.255.255".parse().unwrap()));
+        assert!(!is_tailscale_ipv4("100.128.0.0".parse().unwrap()));
+    }
+
+    #[test]
+    fn private_range_boundaries() {
+        assert!(is_private_ipv4("10.0.0.0".parse().unwrap()));
+        assert!(is_private_ipv4("10.255.255.255".parse().unwrap()));
+        assert!(is_private_ipv4("172.16.0.0".parse().unwrap()));
+        assert!(is_private_ipv4("172.31.255.255".parse().unwrap()));
+        assert!(!is_private_ipv4("172.15.255.255".parse().unwrap()));
+        assert!(!is_private_ipv4("172.32.0.0".parse().unwrap()));
+        assert!(is_private_ipv4("192.168.0.0".parse().unwrap()));
+        assert!(!is_private_ipv4("192.169.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn numeric_sort_within_a_rank_and_dedupe() {
+        let ranked = rank_lan_candidates(&[
+            candidate("en0", "192.168.1.9", 24),
+            candidate("en1", "192.168.1.10", 24),
+            candidate("en0", "192.168.1.9", 24),
+        ]);
+        assert_eq!(ranked, vec!["192.168.1.9".to_string(), "192.168.1.10".to_string()]);
+    }
+
+    #[test]
+    fn virtual_private_ranks_below_normal_private() {
+        let ranked = rank_lan_candidates(&[
+            candidate("br-abc123", "192.168.1.100", 24),
+            candidate("en0", "192.168.1.20", 24),
+        ]);
+        assert_eq!(ranked.first().map(String::as_str), Some("192.168.1.20"));
+    }
+
+    #[test]
+    fn join_base_falls_back_to_loopback_without_addresses() {
+        assert_eq!(join_base(&[], 3000, false), "http://127.0.0.1:3000");
+        assert_eq!(join_base(&[], 3000, true), "https://127.0.0.1:3000");
+        assert_eq!(
+            join_base(&["http://192.168.1.20:3000".to_string()], 3000, false),
+            "http://192.168.1.20:3000"
+        );
+    }
 }
